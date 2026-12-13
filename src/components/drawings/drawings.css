@@ -1,0 +1,180 @@
+/*
+ * Frame of the 2D drawings (Stage.tsx): one toolbar and the scrolling sheet. The SVG classes themselves (.dw …) live in
+ * src/index.css and in <DrawingStyle/> (svg.tsx); nothing here touches the drawing.
+ *
+ * Toolbar: the caption (what the view shows) on the left, the zoom on the right, in one row. A view with its own tools
+ * (plan layers, cut position) puts the caption on a full line above them: 'cap cap' / 'main zoom'.
+ * Spacing 4 · 8 · 12 · 16 (spec §14); controls are the shared sm size (28 px).
+ */
+@layer components {
+  .dw-view {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* ── Toolbar ── */
+  .dw-tool {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'cap zoom';
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 52px;
+    padding: 12px 16px;
+    border-bottom: var(--hair-2);
+  }
+  .dw-tool[data-tools] {
+    grid-template-areas:
+      'cap cap'
+      'main zoom';
+  }
+  .dw-tool-text {
+    grid-area: cap;
+    min-width: 0;
+    max-width: 96ch;
+    margin: 0;
+    font: var(--t-body);
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+  .dw-tool-main {
+    grid-area: main;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-width: 0;
+  }
+  .dw-sl {
+    min-width: 112px;
+    font: 500 13px/1.3 var(--f-mono);
+    white-space: nowrap;
+    color: var(--ink-2);
+  }
+  .dw-sl b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .dw-range {
+    flex: 1 1 160px;
+    min-width: 120px;
+    max-width: 440px;
+    height: 28px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .dw-range:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+  .dw-qk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .dw-zoom {
+    grid-area: zoom;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dw-zv {
+    min-width: 48px;
+    text-align: center;
+    font: 500 13px/1 var(--f-mono);
+    white-space: nowrap;
+    color: var(--ink-2);
+  }
+
+  /* ── Sheet ── */
+  .dw-stage {
+    position: relative;
+    display: flex;
+    box-sizing: content-box;
+    min-height: 220px;
+    scrollbar-gutter: stable;
+    outline: none;
+  }
+  .dw-stage:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .dw-stage > svg {
+    display: block;
+    flex: none;
+    margin: auto;
+    max-width: none;
+  }
+  .dw-stage[data-pan] {
+    cursor: grab;
+  }
+  .dw-stage[data-drag] {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .dw-empty {
+    margin: auto;
+    max-width: 60ch;
+    padding: 48px 24px;
+    text-align: center;
+    font: var(--t-body);
+    color: var(--ink-2);
+  }
+  /* raised overlay at the sheet's bottom-right (.ui-overlay gives the surface) */
+  .dw-hint {
+    position: absolute;
+    right: 16px;
+    bottom: 12px;
+    margin: 0;
+    padding: 4px 8px;
+    font: var(--t-meta);
+    color: var(--ink-2);
+    pointer-events: none;
+    animation: fade-in var(--m-in) var(--m-ease);
+  }
+
+  /* narrow card: the zoom moves under the tools instead of squeezing them */
+  @media (max-width: 559.98px) {
+    .dw-tool,
+    .dw-tool[data-tools] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'cap' 'main' 'zoom';
+    }
+    .dw-tool:not([data-tools]) {
+      grid-template-areas: 'cap' 'zoom';
+    }
+    .dw-zoom {
+      justify-self: start;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dw-hint {
+      animation: none;
+    }
+  }
+}
+
+@media print {
+  .dw-view {
+    display: block;
+  }
+  .dw-stage {
+    display: block;
+    height: auto !important;
+    min-height: 0;
+    overflow: visible;
+    background-image: none;
+  }
+  .dw-stage > svg {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0;
+  }
+}

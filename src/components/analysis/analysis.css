@@ -1,0 +1,1953 @@
+/*
+ * Analysis page ("Phân tích") — styles of src/pages/AnalysisPage.tsx and src/components/analysis/*.
+ *
+ * Same engineering-sheet system as src/index.css (spec §14): palette, type, radii and motion come only from its
+ * custom properties, so light / dark / print follow the tokens. Type sizes are 12 / 13 / 14 / 16 / 18 / 22 / 26 px or
+ * a role token; insets are 4 / 8 / 12 / 16 / 24 / 32 / 48 px; no tracking, no capitals, no stripes; the only loop is
+ * the loading skeleton (index.css). Every rule lives in the `components` layer, next to the .ui-* primitives.
+ *
+ * Contents: page · header · key figures · board · drawing card · checks · pile table · vibrator gauge ·
+ * calculation note · notes · Auto-fix drawer · cost–height chart · invalid input · toast · tone helpers ·
+ * responsive · print.
+ */
+
+/* Same order as Tailwind's own statement: keeps the layers right even if this file were ever loaded first. */
+@layer theme, base, components, utilities;
+
+/* the fading edges of the checks list (lengths, so they can ease in and out) */
+@property --an-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --an-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer components {
+  @keyframes an-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes an-rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* ═══ Page ═══════════════════════════════════════════════════════════ */
+  .an-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  /* ═══ Header: name + verdict, one meta line, the page actions ═════════ */
+  .an-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id act'
+      'meta .';
+    align-items: center;
+    gap: 4px 24px;
+    padding: 4px 0 8px;
+  }
+  .an-head-id {
+    grid-area: id;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .an-head-title {
+    min-width: 0;
+    max-width: 48ch;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .an-head-pill {
+    flex: none;
+  }
+  .an-head-meta {
+    grid-area: meta;
+    min-width: 0;
+    margin: 0;
+    font: 400 13px/1.45 var(--f-mono);
+    color: var(--ink-2);
+  }
+  .an-head-act {
+    grid-area: act;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .an-head-sep {
+    flex: none;
+    width: 1px;
+    height: 24px;
+    margin: 0 4px;
+    background: var(--rule-2);
+  }
+
+  /* ═══ Key figures: one sheet, four figures ═══════════════════════════ */
+  .an-kf .ui-kf-row {
+    --kf-cols: 4;
+  }
+  .an-kf .ui-kf-s {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 4px;
+    overflow-wrap: anywhere;
+  }
+  /* a wrapped detail line (it breaks only before a '·') hangs under its first piece */
+  .an-kf .ui-kf-s p {
+    margin: 0;
+    padding-left: 12px;
+    text-indent: -12px;
+  }
+  .an-kf .ui-kf-s .num,
+  .an-kf .ui-kf-s .an-tween {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .an-kf .ui-kf-s .num .an-tween {
+    font-weight: inherit;
+  }
+  .an-kf-sym {
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+  .an-kf-eq {
+    margin: 0 6px;
+  }
+  .an-kf-sep {
+    margin: 0 8px;
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  /* JetBrains Mono centres '°' in a full cell: pull it onto the number (53.96°) */
+  .an-kf-deg {
+    margin-left: -0.25em;
+  }
+  .an-kf-word {
+    font-family: var(--f-ui);
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .an-kf .ui-kf-s .an-kf-gov {
+    margin-top: 2px;
+    font: var(--t-meta);
+    color: var(--ink-3);
+  }
+  .an-tween {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ═══ Board: drawings | checks + vibrator gap ════════════════════════ */
+  /*
+   * The drawing card sets the row height; the side column stretches to it (contain: size keeps the checks list from
+   * growing the row) and the checks list scrolls inside. Stacked below 1140 px, or when a view inside the drawing card
+   * asks for the whole row ([data-an-wide], the 3D studio).
+   */
+  .an-board {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 24%, 380px);
+    gap: 16px;
+    align-items: start;
+    min-width: 0;
+  }
+  .an-board > * {
+    min-width: 0;
+  }
+  .an-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    align-self: stretch;
+    min-width: 0;
+    /* a floor for short views: the four rows nearest the limit and the first group heads stay in sight */
+    min-height: 560px;
+    contain: size;
+  }
+  .an-side > .an-checks {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .an-side > .an-vib {
+    flex: none;
+  }
+
+  /* ═══ Drawing card ═══════════════════════════════════════════════════ */
+  .an-draw {
+    /*
+     * Height of the 3D studio and of its loading placeholder (viewer3d.css reads it): the default 62vh with a 520 px
+     * floor, so at 1366 × 768 the 3D card is as tall as the plan card and the checks beside it keep a few rows.
+     */
+    --an-view3d-h: clamp(520px, 62vh, 640px);
+    /* the tab bar, the stage and the legend run edge to edge: clip them to the card radius */
+    overflow: hidden;
+    /* Auto-fix scrolls the drawings to the top of the view, clear of the top bar */
+    scroll-margin-top: calc(var(--topbar-h) + 16px);
+  }
+  /* Height is set by the view inside: the 2D views bring their .stage, the 3D studio its own box. */
+  .an-draw-panel {
+    position: relative;
+    min-width: 0;
+  }
+  .an-draw-panel > * {
+    animation: an-fade-in var(--m-in) var(--m-ease);
+  }
+  .an-draw-panel:focus-visible {
+    outline-offset: -2px;
+  }
+  /* An Auto-fix option drawn as a ghost: dashed accent frame over the view */
+  .an-draw-panel[data-preview]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border: 2px dashed color-mix(in oklab, var(--accent) 70%, transparent);
+    pointer-events: none;
+    animation: an-fade-in var(--m-in) var(--m-ease);
+  }
+  /* the floating preview tag takes the place of the view caption, and stands in for the sheet's own ghost tag
+     (the sheet still draws it; it is only hidden on this page, so one tag shows) */
+  .an-draw-panel[data-preview] .dw-tool-text {
+    opacity: 0;
+  }
+  .an-draw-panel[data-preview] .g-tag {
+    display: none;
+  }
+  .an-preview-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: 600 12px/1 var(--f-ui);
+    white-space: nowrap;
+  }
+  .an-preview-tag[data-floating] {
+    position: absolute;
+    top: 12px;
+    left: 16px;
+    z-index: 4;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: var(--radius-md);
+    background: var(--raised);
+    font-size: 13px;
+    pointer-events: none;
+    animation: an-fade-in var(--m-in) var(--m-ease);
+  }
+  .an-preview-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .an-legend {
+    padding: 12px 16px;
+    border-top: var(--hair-2);
+  }
+  /* Placeholder while three.js loads; --an-view3d-h lets the 3D view publish its height to avoid a jump */
+  .an-skel3d {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: var(--an-view3d-h, clamp(420px, 62vh, 640px));
+    padding: 16px;
+  }
+  .an-skel3d-view {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .an-draw-empty {
+    align-content: center;
+    min-height: 360px;
+    padding: 48px 24px;
+  }
+
+  /* ═══ Checks ═════════════════════════════════════════════════════════ */
+  .an-checks {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .an-checks-hd {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 16px 16px 12px;
+    border-bottom: var(--hair-2);
+  }
+  .an-checks-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .an-checks-top .ui-card-title {
+    margin: 0;
+  }
+  .an-checks-sum {
+    font: 600 13px/1.3 var(--f-mono);
+  }
+  .an-checks-key {
+    color: var(--ink-3);
+  }
+  .an-checks-key .num {
+    color: var(--ink-2);
+  }
+  .an-checks-ghost {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+    font: 600 13px/1.3 var(--f-ui);
+    animation: an-fade-in var(--m-in) var(--m-ease);
+  }
+  .an-checks-ghost .num {
+    font-size: 13px;
+  }
+  .an-checks-empty {
+    margin: 0;
+    padding: 16px;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  /*
+   * The list scrolls inside the card. While more of it lies below the fold ([data-more], ChecksCard), the bottom edge
+   * fades out, so the row the card edge cuts reads as "more follows"; the bottom padding lets the last row scroll clear.
+   * Once scrolled ([data-scrolled]) the top edge softens too, by less than a sticky group head's top padding.
+   */
+  .an-checks-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 16px 24px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+    --an-fade: 0px;
+    --an-fade-top: 0px;
+    mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--an-fade-top), var(--ink) calc(100% - var(--an-fade)), transparent);
+    transition:
+      --an-fade var(--m-out) var(--m-ease),
+      --an-fade-top var(--m-out) var(--m-ease);
+  }
+  .an-checks-list[data-more] {
+    --an-fade: 48px;
+  }
+  .an-checks-list[data-scrolled] {
+    --an-fade-top: 12px;
+  }
+  .an-near {
+    padding: 12px 0;
+    border-bottom: var(--hair-2);
+  }
+  .an-near-t {
+    margin: 0 0 4px;
+  }
+  .an-chk-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* group heads stay on top while the list scrolls */
+  .an-cgrp > .ui-coll-hd {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--sheet);
+  }
+  .an-cgrp .ui-coll-btn {
+    padding: 12px 0;
+  }
+  .an-cgrp > .ui-coll-bd {
+    padding-bottom: 12px;
+  }
+  .an-cgrp-sum {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .an-cgrp-r {
+    font: 500 13px/1.3 var(--f-mono);
+    color: var(--ink);
+  }
+  .an-cgrp-meter.ui-meter {
+    flex: none;
+    width: 48px;
+    min-width: 48px;
+  }
+  .an-cgrp-c {
+    min-width: 4ch;
+    font: 400 12px/1.3 var(--f-mono);
+    text-align: right;
+    color: var(--ink-3);
+  }
+  .an-cgrp-pill .num {
+    font-size: 12px;
+  }
+
+  /* one check: title (+ clause on hover), pill when not ok, value · meter · ratio */
+  .an-chk {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 -8px;
+    padding: 8px;
+    border-radius: var(--radius-md);
+    transition: background-color var(--m-out) var(--m-ease);
+  }
+  .an-chk + .an-chk {
+    margin-top: 2px;
+  }
+  .an-chk[data-status='warn'] {
+    background: color-mix(in oklab, var(--warn-bg) 50%, transparent);
+  }
+  .an-chk[data-status='fail'] {
+    background: color-mix(in oklab, var(--bad-bg) 50%, transparent);
+  }
+  .an-chk[data-selected] {
+    background: var(--accent-soft);
+  }
+  .an-chk[data-clickable] {
+    cursor: pointer;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .an-chk[data-clickable][data-status='ok']:not([data-selected]):hover {
+      background: var(--sheet-2);
+      transition-duration: var(--m-in);
+    }
+  }
+  .an-chk-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .an-chk-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font: var(--t-data);
+    color: var(--ink);
+    /* no lone '(phương X)' word on a second line beside a 'Không đạt' pill ('A3 · P1' is glued in ChecksCard) */
+    text-wrap: pretty;
+  }
+  .an-chk-btn {
+    appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    transition: text-decoration-color var(--m-out) var(--m-ease);
+  }
+  .an-chk-btn:focus-visible {
+    text-decoration-color: currentColor;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .an-chk-btn:hover {
+      text-decoration-color: currentColor;
+      transition-duration: var(--m-in);
+    }
+  }
+  .an-chk-info {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: -2px -4px -2px 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-3);
+    cursor: help;
+    opacity: 0;
+    transition:
+      opacity var(--m-out) var(--m-ease),
+      color var(--m-out) var(--m-ease);
+  }
+  .an-chk:hover .an-chk-info,
+  .an-chk:focus-within .an-chk-info {
+    opacity: 1;
+    transition-duration: var(--m-in);
+  }
+  .an-chk-info:hover,
+  .an-chk-info:focus-visible {
+    color: var(--ink);
+  }
+  .an-chk-pill {
+    flex: none;
+  }
+  .an-chk-val {
+    display: grid;
+    grid-template-columns: minmax(18ch, auto) minmax(48px, 1fr) 5ch;
+    align-items: center;
+    column-gap: 12px;
+    min-width: 0;
+  }
+  .an-chk-txt {
+    font: 500 13px/1.4 var(--f-mono);
+    color: var(--ink-2);
+  }
+  .an-chk-val > .an-chk-txt:only-child {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+  .an-chk-pct {
+    font: 600 13px/1.4 var(--f-mono);
+    text-align: right;
+    color: var(--ink);
+  }
+  .an-chk[data-status='warn'] > .an-chk-val:not(.an-chk-ghostrow) .an-chk-pct {
+    color: var(--warn);
+  }
+  .an-chk[data-status='fail'] > .an-chk-val:not(.an-chk-ghostrow) .an-chk-pct {
+    color: var(--bad);
+  }
+  /* the previewed option's value, in accent under the current one */
+  .an-chk-ghostrow {
+    animation: an-fade-in var(--m-in) var(--m-ease);
+  }
+  .an-chk-ghostrow .an-chk-txt,
+  .an-chk-ghostrow .an-chk-pct {
+    color: var(--accent);
+  }
+  .an-chk-arrow {
+    margin-right: 4px;
+  }
+  .an-chk-missing {
+    font-family: var(--f-ui);
+  }
+  .an-meter-ghost.ui-meter {
+    background: color-mix(in oklab, var(--accent) 14%, var(--rule-2));
+  }
+
+  /* ═══ Scroll wrapper for wide tables ═════════════════════════════════ */
+  .an-tb {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
+
+  /* ═══ Pile table ═════════════════════════════════════════════════════ */
+  .an-piles {
+    overflow: hidden;
+  }
+  .an-piles .an-tb {
+    max-height: 448px;
+    overflow: auto;
+  }
+  /* separate borders: the sticky first column and the sticky foot keep their rules while scrolling */
+  .an-piles .ui-table {
+    min-width: 880px;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .an-piles .ui-table th,
+  .an-piles .ui-table td {
+    vertical-align: middle;
+    background-color: var(--sheet);
+    transition: background-color var(--m-out) var(--m-ease);
+  }
+  .an-piles .ui-table thead th {
+    z-index: 2;
+  }
+  .an-piles .ui-table thead th .sym {
+    font-weight: 600;
+  }
+  .an-piles .ui-table tbody th {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border-top: var(--hair-2);
+    border-bottom: 0;
+  }
+  .an-piles .ui-table tbody tr:first-child th {
+    border-top: 0;
+  }
+  /* the pile name column stays while the table scrolls sideways */
+  .an-piles .ui-table thead th:first-child,
+  .an-piles .ui-table tbody th,
+  .an-piles .ui-table tfoot th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-shadow: 1px 0 0 var(--rule-2);
+  }
+  .an-piles .ui-table thead th:first-child {
+    z-index: 3;
+  }
+  /* the first and last columns sit on the card's 16 px inset, under the title */
+  .an-piles .ui-table :is(th, td):first-child {
+    padding-left: 16px;
+  }
+  .an-piles .ui-table :is(th, td):last-child {
+    padding-right: 16px;
+  }
+  .an-piles tbody tr {
+    cursor: pointer;
+  }
+  .an-piles tbody tr[data-inactive] > * {
+    color: var(--ink-3);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .an-piles .ui-table tbody tr:hover > * {
+      background-color: var(--sheet-2);
+      transition-duration: var(--m-in);
+    }
+  }
+  .an-piles .ui-table tbody tr[data-selected] > * {
+    background-color: var(--sheet);
+    background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
+  }
+  .an-piles .ui-table tfoot th,
+  .an-piles .ui-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    padding: 8px 12px;
+    border-top: var(--hair);
+    border-bottom: 0;
+  }
+  .an-piles .ui-table tfoot th {
+    z-index: 2;
+  }
+  .an-piles .ui-table tfoot td.n {
+    font-weight: 600;
+  }
+  .an-pile-btn {
+    appearance: none;
+    min-width: 36px;
+    height: 24px;
+    margin: 0;
+    padding: 0 8px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-sm);
+    background: var(--sheet);
+    color: var(--ink);
+    font: 600 12px/1 var(--f-mono);
+    cursor: pointer;
+    transition-property: transform, background-color, border-color, color;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .an-pile-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transition-duration: var(--m-in);
+    }
+  }
+  .an-pile-btn:active {
+    transform: scale(0.985);
+    transition-duration: var(--m-press);
+  }
+  .an-pile-btn[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .an-piles .ui-table td.an-inactive {
+    font: var(--t-meta);
+    text-align: center;
+    color: var(--ink-3);
+  }
+
+  /* ═══ Vibrator gauge (compact, under the checks) ═════════════════════ */
+  .an-vib > .ui-card-hd {
+    flex-wrap: nowrap;
+  }
+  .an-vib > .ui-card-hd > :first-child {
+    min-width: 0;
+  }
+  .an-vib > .ui-card-hd .ui-pill {
+    flex: none;
+  }
+  .an-vib-body {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  .an-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+  }
+  .an-cell svg {
+    display: block;
+  }
+  .an-cell figcaption {
+    font: var(--t-meta);
+    text-align: center;
+    color: var(--ink-3);
+  }
+  .an-vib-gauges {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .an-gauge {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .an-gauge-hd {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .an-gauge-sym {
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .an-gauge-v {
+    font: 600 13px/1.3 var(--f-mono);
+    color: var(--ink);
+  }
+  .an-gauge[data-status='warn'] .an-gauge-v {
+    color: var(--warn);
+  }
+  .an-gauge[data-status='fail'] .an-gauge-v {
+    color: var(--bad);
+  }
+  .an-gauge-track {
+    position: relative;
+    height: 8px;
+    margin-top: 4px;
+    border-radius: var(--radius-xs);
+    background: var(--rule-2);
+  }
+  .an-gauge-z {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+  }
+  .an-gauge-z[data-z='fail'] {
+    border-radius: var(--radius-xs) 0 0 var(--radius-xs);
+    background: color-mix(in oklab, var(--bad) 30%, var(--sheet));
+  }
+  .an-gauge-z[data-z='warn'] {
+    background: color-mix(in oklab, var(--warn) 30%, var(--sheet));
+    box-shadow:
+      inset 1px 0 0 var(--sheet),
+      inset -1px 0 0 var(--sheet);
+  }
+  .an-gauge-z[data-z='ok'] {
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    background: color-mix(in oklab, var(--ok) 30%, var(--sheet));
+  }
+  /* marker at the measured gap: an ink bar with a sheet halo, sliding to a new value */
+  .an-gauge-mk {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 3px;
+    margin-left: -1.5px;
+    border-radius: 2px;
+    background: var(--ink);
+    box-shadow: 0 0 0 2px var(--sheet);
+    transition: left var(--m-slide) var(--m-ease);
+  }
+  /* the two limits sit close (100 / 120 on 0–250 mm): the red one ends at its 1 px tick, the green one starts at it */
+  .an-gauge-ticks {
+    position: relative;
+    height: 20px;
+    font: 400 12px/1 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .an-gauge-ticks span {
+    position: absolute;
+    top: 6px;
+  }
+  .an-gauge-ticks span::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    width: 1px;
+    height: 4px;
+    background: var(--ink-3);
+  }
+  .an-gauge-ticks span[data-at='end'] {
+    padding-right: 4px;
+    transform: translateX(-100%);
+  }
+  .an-gauge-ticks span[data-at='end']::before {
+    right: 0;
+  }
+  .an-gauge-ticks span[data-at='start'] {
+    padding-left: 4px;
+  }
+  .an-gauge-ticks span[data-at='start']::before {
+    left: 0;
+  }
+  .an-vib-msg {
+    margin: 12px 0 0;
+    font: var(--t-data);
+    color: var(--ink);
+  }
+  .an-vib-msg:first-child {
+    margin-top: 0;
+  }
+  .an-vib-rule {
+    margin: 12px 0 0;
+    padding-top: 8px;
+    border-top: var(--hair-2);
+    font: var(--t-meta);
+    color: var(--ink-3);
+  }
+
+  /* ═══ Calculation note ═══════════════════════════════════════════════ */
+  .an-report {
+    padding: 16px;
+  }
+  .an-rep-hd {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding-bottom: 12px;
+  }
+  /* the title block keeps a reading width; the expand-all action stays at the right edge, over the summaries */
+  .an-rep-hd > :first-child {
+    max-width: 1280px;
+  }
+  .an-rep-title {
+    margin: 0;
+    font: var(--t-title);
+    color: var(--ink);
+  }
+  .an-rep-sub {
+    max-width: 70ch;
+    margin: 4px 0 0;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .an-rep-meta {
+    margin: 4px 0 0;
+    font: var(--t-meta);
+    color: var(--ink-2);
+  }
+  .an-rep-body {
+    border-top: var(--hair-2);
+  }
+  .an-rep-empty {
+    margin: 0;
+    padding: 16px 0;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  /* section heads at the collapsible size (§3.10), under the 18 px card title */
+  .an-rs .ui-coll-btn {
+    font: 600 14px/1.3 var(--f-ui);
+  }
+  .an-rs-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .an-rs-no {
+    flex: none;
+    min-width: 3ch;
+    font: 500 13px/1 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .an-rs-sum {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  /* '26 dòng': the count in mono, the word in the UI face */
+  .an-rs-n {
+    font: var(--t-meta);
+    color: var(--ink-3);
+  }
+  .an-rs-n .num {
+    font-size: 12px;
+  }
+  .an-rs-sum > .ui-pill {
+    margin-left: 4px;
+  }
+  .an-rs > .ui-coll-bd {
+    padding-bottom: 16px;
+  }
+  .an-note {
+    max-width: 96ch;
+    margin: 0 0 8px;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .an-rs-sub {
+    margin-top: 16px;
+  }
+  .an-rs-h4 {
+    margin: 0 0 4px;
+    font: var(--t-label);
+    color: var(--ink);
+  }
+  /* the note's tables: symbol · quantity · formula · substitution · result · check */
+  .an-rep-tb .ui-table th {
+    vertical-align: bottom;
+  }
+  /* text edges on the card's 16 px inset, the same vertical as the section and subsection titles */
+  .an-rep-tb .ui-table :is(th, td):first-child {
+    padding-left: 0;
+  }
+  .an-rep-tb .ui-table :is(th, td):last-child {
+    padding-right: 0;
+  }
+  /* a tinted row bleeds 8 px past the text edges (the scroller's padding keeps that from being clipped) */
+  .an-rep-tb {
+    margin-inline: -8px;
+    padding-inline: 8px;
+  }
+  .an-rep-tb tr[data-status] > td:first-child {
+    box-shadow: -8px 0 0 var(--an-tint, transparent);
+  }
+  .an-rep-tb tr[data-status] > td:last-child {
+    box-shadow: 8px 0 0 var(--an-tint, transparent);
+  }
+  .an-rep-tb tr[data-status] > td:only-child {
+    box-shadow:
+      -8px 0 0 var(--an-tint, transparent),
+      8px 0 0 var(--an-tint, transparent);
+  }
+  .an-rep-tb .ui-table td {
+    vertical-align: baseline;
+  }
+  .an-rep-tb td.an-rep-sym {
+    width: 96px;
+    min-width: 96px;
+    font: 600 13px/1.45 var(--f-mono);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .an-rep-tb td.an-rep-lbl {
+    min-width: 200px;
+  }
+  .an-rep-tb td.an-rep-m {
+    min-width: 140px;
+    font: 400 12px/1.45 var(--f-mono);
+    color: var(--ink-2);
+  }
+  .an-rep-tb td.an-rep-v {
+    font: 600 13px/1.45 var(--f-mono);
+    color: var(--ink);
+  }
+  .an-rep-tb td.an-rep-ck {
+    min-width: 160px;
+  }
+  .an-rep-ck .ui-pill {
+    margin-right: 8px;
+    vertical-align: middle;
+  }
+  /* a passing row needs no badge: the word in green is enough */
+  .an-rep-tb .ui-pill[data-status='ok'] {
+    padding: 0;
+    background: transparent;
+  }
+  .an-rep-clause {
+    font: 400 12px/1.4 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .an-rep-tb tr[data-status='warn'] > td {
+    --an-tint: color-mix(in oklab, var(--warn-bg) 50%, transparent);
+    background: var(--an-tint);
+  }
+  .an-rep-tb tr[data-status='fail'] > td {
+    --an-tint: color-mix(in oklab, var(--bad-bg) 50%, transparent);
+    background: var(--an-tint);
+  }
+  .an-rep-note > td {
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+
+  /* ═══ Notes & assumptions (the last section of the note) ═════════════ */
+  .an-notes {
+    padding-top: 16px;
+  }
+  .an-notes-title {
+    margin: 0 0 12px;
+    font: var(--t-lead);
+    color: var(--ink);
+  }
+  .an-notes-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 48px;
+  }
+  .an-notes h4 {
+    margin: 0 0 8px;
+  }
+  .an-notes .an-note + h4,
+  .an-notes ul + h4 {
+    margin-top: 16px;
+  }
+  .an-num-list,
+  .an-dot-list {
+    max-width: 80ch;
+    margin: 0;
+    padding-left: 24px;
+    font: var(--t-body);
+    color: var(--ink);
+  }
+  .an-num-list {
+    list-style: decimal outside;
+  }
+  .an-dot-list {
+    list-style: disc outside;
+  }
+  .an-num-list li + li,
+  .an-dot-list li + li {
+    margin-top: 8px;
+  }
+  .an-num-list li::marker {
+    font-family: var(--f-mono);
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+  .an-dot-list li::marker {
+    color: var(--ink-3);
+  }
+  .an-warn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* ═══ Auto-fix & cost optimisation drawer ════════════════════════════ */
+  /* a light scrim; while an option is previewed it clears, so the ghost reads on the drawing (still modal) */
+  .ui-drawer.an-autofix::backdrop {
+    background: color-mix(in oklab, var(--ink) 8%, transparent);
+    transition: background-color var(--m-in) var(--m-ease);
+  }
+  .ui-drawer.an-autofix:has(.an-af-card.is-active, .an-af-rec.is-active)::backdrop {
+    background: transparent;
+  }
+  .an-autofix .ui-modal-bd {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .an-af-rec,
+  .an-af-rec-skel {
+    flex: none;
+  }
+  .an-af-rec .ui-notice {
+    align-items: center;
+    font: var(--t-data);
+    color: var(--ink);
+    transition: box-shadow var(--m-out) var(--m-ease);
+  }
+  .an-af-rec.is-active .ui-notice {
+    box-shadow: inset 0 0 0 1px var(--accent);
+    transition-duration: var(--m-in);
+  }
+  .an-af-rec-tx b {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .an-af-rec-tx .num {
+    font-weight: 600;
+  }
+  .an-af-rec-tx .u {
+    color: inherit;
+  }
+  .an-af-rec .ui-notice .ui-notice-act .ui-btn--primary {
+    --btn-fg: var(--accent-ink);
+    --btn-fg-h: var(--accent-ink);
+    --btn-bg-h: color-mix(in oklab, var(--accent) 86%, var(--ink));
+  }
+
+  /* current cost: no box, a hairline under it */
+  .an-af-now {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 0 16px;
+    border-bottom: var(--hair-2);
+  }
+  .an-af-now:focus,
+  .an-af-now:focus-visible {
+    outline: none;
+  }
+  .an-af-now-hd {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .an-af-total {
+    font: var(--t-fig-s);
+    color: var(--ink);
+  }
+  /* money figures: the number keeps the figure size, the unit steps down to the text face */
+  :is(.an-af-total, .an-af-cost) .ui-run {
+    font-size: inherit;
+  }
+  :is(.an-af-total, .an-af-cost) .u {
+    font-size: 13px;
+  }
+  .an-af-stack {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    overflow: hidden;
+    border-radius: var(--radius-xs);
+  }
+  .an-af-stack span {
+    display: block;
+    min-width: 2px;
+    transition: width var(--m-slide) var(--m-ease);
+  }
+  .an-af-parts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .an-af-parts li {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto 10ch;
+    align-items: center;
+    gap: 8px;
+  }
+  .an-af-parts b {
+    font-weight: 500;
+    text-align: right;
+    color: var(--ink);
+  }
+  .an-af-q {
+    font-size: 12px;
+    text-align: right;
+    color: var(--ink-3);
+  }
+  .an-af-rates {
+    margin: 0;
+    font: var(--t-meta);
+    color: var(--ink-3);
+  }
+
+  /* options */
+  .an-af-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .an-af-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border: var(--hair);
+    border-radius: var(--radius-lg);
+    background: var(--sheet);
+    transition-property: border-color, box-shadow, transform;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  .an-af-card[data-best] {
+    border-color: var(--accent);
+  }
+  .an-af-card.is-active {
+    box-shadow: var(--shadow-lift);
+    transform: translateY(-1px);
+    transition-duration: var(--m-in);
+  }
+  .an-af-card-hd {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .an-af-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font: 600 14px/1.35 var(--f-ui);
+    color: var(--ink);
+  }
+  .an-af-desc {
+    margin: -4px 0 0;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .an-af-reason {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font: var(--t-data);
+    color: var(--bad);
+  }
+  .an-af-reason > svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  /* what changes: label, old value (ink-3) → new value (ink 600) */
+  .an-af-changes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    font: var(--t-data);
+  }
+  .an-af-changes > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .an-af-changes dt {
+    min-width: 0;
+    color: var(--ink-2);
+  }
+  .an-af-changes dt.an-af-wide {
+    grid-column: 1 / -1;
+    color: var(--ink);
+  }
+  .an-af-changes dd {
+    margin: 0;
+    white-space: nowrap;
+  }
+  .an-af-from {
+    font: 400 13px/1.4 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .an-af-arrow {
+    margin: 0 8px;
+    color: var(--ink-3);
+  }
+  .an-af-to {
+    font: 600 13px/1.4 var(--f-mono);
+    color: var(--ink);
+  }
+  .an-af-money {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .an-af-cost {
+    font: var(--t-fig-s);
+    color: var(--ink);
+  }
+  .an-af-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font: var(--t-data);
+  }
+  .an-af-delta > svg {
+    flex: none;
+    align-self: center;
+  }
+  .an-af-delta .num {
+    font-weight: 500;
+  }
+  .an-af-util {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .an-af-util-l {
+    font: var(--t-meta);
+    color: var(--ink-2);
+  }
+  .an-af-util-row {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 8px;
+    font: var(--t-meta);
+    color: var(--ink-3);
+  }
+  .an-af-util-row > .num {
+    font: 500 13px/1.3 var(--f-mono);
+    text-align: right;
+    color: var(--ink);
+  }
+  .an-af-util-row[data-base] > .num {
+    font-weight: 400;
+    color: var(--ink-3);
+  }
+  .an-meter-base.ui-meter .ui-meter-fill {
+    background: var(--ink-3);
+  }
+  .an-af-act {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  /* the chart section */
+  .an-af-chart {
+    padding-top: 16px;
+    border-top: var(--hair-2);
+  }
+  .an-af-h3 {
+    margin: 0;
+    font: var(--t-lead);
+    color: var(--ink);
+  }
+  .an-af-sub {
+    margin: 4px 0 12px;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+
+  /* ═══ Cost – cap depth chart ═════════════════════════════════════════ */
+  .an-chart {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .an-chart-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  .an-chart-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font: 600 13px/1.4 var(--f-ui);
+    color: var(--ink);
+  }
+  .an-chart-opt .num {
+    font-weight: 600;
+  }
+  .an-chart-star {
+    flex: none;
+  }
+  .an-chart-star path {
+    fill: var(--ink);
+  }
+  .an-chart-key {
+    color: var(--ink-2);
+  }
+  .an-chart-plot {
+    position: relative;
+  }
+  .an-chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    touch-action: pan-y;
+  }
+  .an-chart-svg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  .an-chart-svg text {
+    font: 400 12px var(--f-mono);
+    fill: var(--ink-2);
+  }
+  .an-ch-grid {
+    stroke: var(--rule-2);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+  }
+  .an-chart-svg .an-ch-unit {
+    fill: var(--ink-3);
+  }
+  .an-ch-now line {
+    stroke: var(--ink-2);
+    stroke-width: 1.2;
+    stroke-dasharray: 4 3;
+  }
+  .an-chart-svg .an-ch-now text {
+    font: 600 12px var(--f-ui);
+    fill: var(--ink-2);
+    paint-order: stroke;
+    stroke: var(--sheet);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+  .an-chart-svg .an-ch-dl text {
+    font: 600 12px var(--f-ui);
+    fill: var(--ink-2);
+  }
+  .an-ch-opt path {
+    fill: var(--ink);
+    stroke: var(--sheet);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    paint-order: stroke;
+  }
+  .an-ch-cross line {
+    stroke: var(--ink-3);
+    stroke-width: 1;
+  }
+  .an-ch-cross circle {
+    stroke: var(--sheet);
+    stroke-width: 1.5;
+  }
+  .an-chart-tip {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 176px;
+    padding: 8px 12px;
+    border: var(--hair);
+    border-radius: var(--radius-md);
+    background: var(--sheet);
+    box-shadow: var(--shadow-lift);
+    font: var(--t-meta);
+    color: var(--ink);
+    pointer-events: none;
+    animation: an-fade-in var(--m-in) var(--m-ease);
+  }
+  .an-chart-tip[data-side='right'] {
+    transform: translateX(12px);
+  }
+  .an-chart-tip[data-side='left'] {
+    transform: translateX(calc(-100% - 12px));
+  }
+  .an-chart-tip > b {
+    font: 600 13px/1.3 var(--f-ui);
+  }
+  .an-chart-tip-row {
+    display: grid;
+    grid-template-columns: 12px auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .an-chart-tip-row i {
+    width: 12px;
+    height: 3px;
+    border-radius: 2px;
+  }
+  .an-chart-tip-row b {
+    font-weight: 600;
+  }
+  .an-chart-tip-row span {
+    color: var(--ink-2);
+  }
+  .an-chart-empty {
+    margin: 0;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .an-chart-tbl.ui-coll {
+    border-bottom: 0;
+  }
+  .an-chart-tbl .an-tb {
+    max-height: 264px;
+    overflow: auto;
+  }
+  .an-chart-tbl tbody th {
+    font: var(--t-num);
+    border-bottom: 0;
+    border-top: var(--hair-2);
+  }
+  .an-chart-tbl tbody tr:first-child th {
+    border-top: 0;
+  }
+  .an-chart-tbl tbody th .an-bad {
+    font: var(--t-meta);
+  }
+  .an-chart-tbl tr[data-inactive] > * {
+    color: var(--ink-3);
+  }
+
+  /* ═══ Input not valid ════════════════════════════════════════════════ */
+  .an-invalid {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    max-width: 760px;
+    padding: 24px;
+    box-shadow: var(--shadow-sheet);
+  }
+  .an-invalid-icon {
+    flex: none;
+    margin-top: 2px;
+    color: var(--bad);
+  }
+  .an-invalid-bd {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+  .an-invalid-t {
+    margin: 0;
+    font: var(--t-title);
+    color: var(--ink);
+  }
+  .an-invalid-lead {
+    margin: -8px 0 0;
+    font: var(--t-body);
+    color: var(--ink-2);
+  }
+  .an-invalid-list {
+    margin: 0;
+    padding-left: 20px;
+    list-style: disc outside;
+    font: var(--t-body);
+    color: var(--bad);
+  }
+  .an-invalid-list li + li {
+    margin-top: 4px;
+  }
+
+  /* ═══ Toast ══════════════════════════════════════════════════════════ */
+  .an-toast-host {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+    z-index: 60;
+    display: flex;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .an-toast {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px 8px 12px;
+    border-radius: var(--radius-md);
+    background: var(--ink);
+    color: var(--sheet);
+    box-shadow: var(--shadow-pop);
+    font: var(--t-data);
+    animation: an-rise-in var(--m-out) var(--m-ease);
+  }
+  .an-toast .u {
+    color: color-mix(in oklab, var(--sheet) 72%, var(--ink));
+  }
+  /* tone = a small disc behind the icon (never colour alone: the icon differs too) */
+  .an-toast svg {
+    flex: none;
+    box-sizing: border-box;
+    width: 20px;
+    height: 20px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .an-toast[data-tone='ok'] svg {
+    background: var(--ok);
+    color: var(--sheet);
+  }
+  .an-toast[data-tone='fail'] svg {
+    background: var(--bad);
+    color: var(--sheet);
+  }
+
+  /* ═══ Tone helpers (last: they override the colour of the component they sit on) ═══ */
+  .an-ok {
+    color: var(--ok);
+  }
+  .an-warn {
+    color: var(--warn);
+  }
+  .an-bad {
+    color: var(--bad);
+  }
+  .an-mute {
+    color: var(--ink-3);
+  }
+
+  /* ═══ Responsive ═════════════════════════════════════════════════════ */
+  /* the two ghost note actions show their icon only (the label moves to a tooltip) */
+  @media (max-width: 1479.98px) {
+    .an-act-txt {
+      display: none;
+    }
+    .an-head-act .ui-btn:has(> .an-act-txt) {
+      width: 36px;
+      padding: 0;
+    }
+  }
+
+  /* stacked board: the side column flows under the drawings, the check groups in columns */
+  .an-board:has(> .an-draw [data-an-wide]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .an-board:has(> .an-draw [data-an-wide]) > .an-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    align-items: start;
+    min-height: 0;
+    contain: none;
+  }
+  .an-board:has(> .an-draw [data-an-wide]) .an-checks-list {
+    flex: none;
+    padding-bottom: 8px;
+    overflow: visible;
+    mask-image: none;
+    columns: 280px;
+    column-gap: 32px;
+    column-rule: var(--hair-2);
+  }
+  .an-board:has(> .an-draw [data-an-wide]) :is(.an-near, .an-cgrp) {
+    break-inside: avoid;
+  }
+  .an-board:has(> .an-draw [data-an-wide]) .an-cgrp > .ui-coll-hd {
+    position: static;
+  }
+  @media (max-width: 1139.98px) {
+    .an-board {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .an-board > .an-side {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+      align-items: start;
+      min-height: 0;
+      contain: none;
+    }
+    /* two columns from a 592 px list, so the card ends about level with the vibrator card beside it */
+    .an-checks-list {
+      flex: none;
+      padding-bottom: 8px;
+      overflow: visible;
+      mask-image: none;
+      columns: 280px;
+      column-gap: 32px;
+      column-rule: var(--hair-2);
+    }
+    .an-near,
+    .an-cgrp {
+      break-inside: avoid;
+    }
+    .an-cgrp > .ui-coll-hd {
+      position: static;
+    }
+  }
+  @media (max-width: 1180px) {
+    .an-kf .ui-kf-row {
+      --kf-cols: 2;
+    }
+    .an-kf .ui-kf-row > .ui-kf:nth-child(odd) {
+      padding-left: 16px;
+      border-left: 0;
+    }
+    .an-kf .ui-kf-row > .ui-kf:nth-child(even) {
+      padding-right: 16px;
+    }
+    .an-kf .ui-kf-row > .ui-kf:nth-child(n + 3) {
+      border-top: var(--hair-2);
+    }
+  }
+  @media (max-width: 900px) {
+    .an-head {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'id'
+        'meta'
+        'act';
+    }
+    .an-head-act {
+      justify-self: start;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .an-notes-cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 760px) {
+    .an-board > .an-side,
+    .an-board:has(> .an-draw [data-an-wide]) > .an-side {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 560px) {
+    .an-kf .ui-kf-row {
+      --kf-cols: 1;
+    }
+    .an-kf .ui-kf-row > .ui-kf {
+      padding-right: 16px;
+      padding-left: 16px;
+      border-left: 0;
+    }
+    .an-kf .ui-kf-row > .ui-kf + .ui-kf {
+      border-top: var(--hair-2);
+    }
+    .an-head-title {
+      white-space: normal;
+    }
+    .an-rep-hd {
+      flex-wrap: wrap;
+    }
+    .an-vib-body {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+    }
+    .an-vib-gauges {
+      width: 100%;
+    }
+    .an-af-parts li {
+      grid-template-columns: 16px minmax(0, 1fr) auto;
+    }
+    .an-af-parts li > .an-af-q {
+      grid-column: 2 / -1;
+      text-align: left;
+    }
+    .an-toast-host {
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    }
+  }
+  /* no hover on touch screens: the clause button stays visible */
+  @media (hover: none) {
+    .an-chk-info {
+      opacity: 1;
+    }
+  }
+  /* index.css already cuts every duration to 1 ms; the slides and lifts also stay put */
+  @media (prefers-reduced-motion: reduce) {
+    .an-gauge-mk,
+    .an-af-stack span {
+      transition: none;
+    }
+    .an-af-card.is-active {
+      transform: none;
+    }
+  }
+}
+
+/* ═══ Print (A4, light palette forced by index.css) ═══════════════════════ */
+@media print {
+  /*
+   * index.css hides .print-only with `display: none !important` inside the components layer; its unlayered
+   * `display: block !important` for print cannot win (for !important the earliest layer wins, unlayered loses).
+   * An !important rule in the earlier `base` layer does: the print-only parts of this page show on paper.
+   */
+  @layer base {
+    .an-page .print-only {
+      display: block !important;
+    }
+  }
+
+  @layer components {
+    .an-page {
+      display: block;
+    }
+
+    /* the note: every section open (ReportView), no chevrons or on-screen summaries */
+    .an-report {
+      padding: 0;
+    }
+    .an-rep-hd,
+    .an-rep-hd > :first-child {
+      max-width: none;
+    }
+    .an-rep-hd {
+      margin-bottom: 4mm;
+      padding-bottom: 3mm;
+      border-bottom: 1.5pt solid var(--ink);
+    }
+    .an-rep-title {
+      font-size: 16pt;
+    }
+    .an-rep-sub,
+    .an-rep-meta {
+      max-width: none;
+      font-size: 9pt;
+    }
+    .an-rep-body {
+      border-top: 0;
+    }
+    .an-rs.ui-coll {
+      margin-bottom: 4mm;
+      border-bottom: 0;
+    }
+    /* a section title never ends a page on its own */
+    .an-rs > .ui-coll-hd {
+      break-after: avoid;
+      break-inside: avoid;
+    }
+    .an-rs > .ui-coll-hd .ui-coll-btn {
+      padding: 2mm 0 1.5mm;
+      font-size: 12.5pt;
+      cursor: auto;
+    }
+    .an-rs .ui-coll-chev,
+    .an-rs-sum {
+      display: none;
+    }
+    .an-rs > .ui-coll-bd {
+      padding-bottom: 0;
+      animation: none;
+    }
+    .an-rs-sub {
+      margin-top: 4mm;
+    }
+    .an-rs-h4 {
+      break-after: avoid;
+      font-size: 10pt;
+    }
+    .an-note {
+      max-width: none;
+      font-size: 9.5pt;
+    }
+
+    /* tables: full width, no scrolling, long tables may run on with their header repeated */
+    .an-tb {
+      max-height: none;
+      overflow: visible;
+    }
+    .an-tb table {
+      min-width: 0;
+      font-size: 9pt;
+    }
+    .an-rep-tb table {
+      break-inside: auto !important;
+    }
+    .an-rep-tb thead {
+      display: table-header-group;
+    }
+    .an-rep-tb tr {
+      break-inside: avoid;
+    }
+    .an-rep-tb .ui-table th {
+      padding: 1.2mm 2mm;
+      border-bottom: 1pt solid var(--ink);
+      font-size: 7.5pt;
+    }
+    .an-rep-tb .ui-table td {
+      padding: 1.2mm 2mm;
+      border-top: 0.5pt solid var(--rule);
+    }
+    /* one symbol column width for every table of the note (the widest symbol, f_{2cd,đầu cọc}, fits), so the labels
+       start on one vertical */
+    .an-rep-tb td.an-rep-sym {
+      width: 23mm;
+      min-width: 23mm;
+      font-size: 9pt;
+    }
+    .an-rep-tb td.an-rep-lbl {
+      min-width: 0;
+      font-size: 8.5pt;
+    }
+    .an-rep-tb td.an-rep-m {
+      min-width: 0;
+      font-size: 8.5pt;
+    }
+    .an-rep-tb td.an-rep-v {
+      font-size: 9pt;
+    }
+    .an-rep-tb td.an-rep-ck {
+      min-width: 0;
+    }
+    .an-rep-ck .ui-pill,
+    .an-rep-note .ui-pill {
+      height: auto;
+      padding: 0.6mm 2mm 0.6mm 1.4mm;
+      font-size: 7.5pt;
+    }
+    .an-rep-clause {
+      font-size: 7.5pt;
+    }
+
+    /* notes */
+    .an-notes {
+      margin-top: 6mm;
+      padding: 0;
+    }
+    .an-notes-title {
+      font-size: 12.5pt;
+    }
+    .an-notes-cols {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8mm;
+      margin-top: 3mm;
+    }
+    .an-notes ul,
+    .an-notes ol {
+      font-size: 9pt;
+    }
+    .an-warn-list .ui-notice {
+      padding: 1mm 2mm;
+      font-size: 9pt;
+    }
+
+    /* key drawings: a new page, one figure per block, scaled to the page width */
+    .an-print-dw {
+      break-before: page;
+    }
+    .an-print-dw > .an-rep-title {
+      margin-bottom: 4mm;
+    }
+    .an-print-fig {
+      margin: 0 0 6mm;
+    }
+    .an-print-fig .stage {
+      overflow: visible;
+      background: none;
+    }
+    .an-print-fig svg {
+      display: block;
+      width: 100% !important;
+      max-width: 100%;
+      height: auto !important;
+    }
+  }
+}

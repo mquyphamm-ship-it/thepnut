@@ -1,260 +1,250 @@
-import * as THREE from 'three';
+/**
+ * "Mô hình 3D" tab of the analysis page (spec §12, project_overview.md §4): React Three Fiber scene of the pile cap
+ * drawn from the engine result —
+ *   X-ray concrete (depthWrite = false) · bottle-shaped struts (quaternion setFromUnitVectors) coloured by their
+ *   utilisation ratio · strut-and-tie model · bottom bars · bursting bars X / Y · bursting zone · section planes A–A /
+ *   B–B (shared cut state of the 2D sections) · labels (pile, θ, C) · Auto-fix ghost.
+ * Layers switch on the toolbar or with X (concrete) · B (bottle struts) · R (reinforcement) (spec §14); the views
+ * 3D · Đứng · Cạnh · Bằng ease the camera (a jump with prefers-reduced-motion); OrbitControls with damping.
+ * Corners of the canvas: pile chips top-left · mouse hint (or the Auto-fix changes) top-right · strut legend
+ * bottom-left · axis gizmo bottom-right. A click on a pile, its strut or its chip marks the pile on every drawing.
+ * Look: a soft studio light on a flat canvas with the neutral tone mapping (set once in onCreated; `flat` stays for the
+ * colour management and R3F re-applies it only when the prop changes, so it survives resizes).
+ *
+ * DrawingCard lazy-loads this module: import('../viewer3d/PileCapScene3D').then((m) => ({ default: m.PileCapScene3D })).
+ */
 import { Canvas } from '@react-three/fiber';
-import { Cone, Cylinder, Edges, GizmoHelper, GizmoViewport, Html, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
-import type { DesignInput, DesignResult, PileResult, Viewer3DConfig } from '../../core/calculationEngine';
-import { useT, type Key } from '../../i18n';
-import { fmt } from '../../core/format';
-import { capCentre } from '../../core/presets';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { NeutralToneMapping } from 'three';
+import { useHotkeys } from '../../app/hotkeys';
+// drops only three's THREE.Clock deprecation warning (R3F creates a Clock on every Canvas mount)
+import '../../app/threeConsole';
+import { fmt, fmtInt } from '../../core/format';
+import { useStrings } from '../../i18n';
+import { useCuts } from '../drawings/cuts';
+import type { DrawingViewProps } from '../drawings/types';
+import { FOV_DEG } from './camera';
+import { Hud3D } from './Hud3D';
+import { buildSceneModel, type SceneModel } from './model';
+import { toggleLayer, type Layer3D, type Layers3D, type View3D } from './options';
+import { usePalette, type Palette3D } from './palette';
+import { BarLayer, CameraRig, ConcreteLayer, CutLayer, GhostLayer, Gizmo, LabelLayer, Lights, StmLayer, StrutLayer, ZoneLayer, type PickProps } from './parts';
+import { canUseWebGL, diffScene, ghostChanges, layerHotkeys, pickLayersChanged, pileChips, type GhostDiff } from './scene';
+import { getScene3DState, setLayers3D, setView3D, setWide3D, useScene3DState } from './state';
+import { S3D, type Strings3D } from './strings';
+import { Toolbar3D } from './Toolbar3D';
+import './viewer3d.css';
 
-/** Structural (x, y, z) in mm, z up -> three.js metres, Y up. */
-const to3D = (x: number, y: number, z: number) => new THREE.Vector3(x * 0.001, z * 0.001, -y * 0.001);
-
-const Y_UP = new THREE.Vector3(0, 1, 0);
-const AMBER = new THREE.Color('#f59e0b');
-const ORANGE = new THREE.Color('#ea580c');
-const crushColor = (ur: number) => (ur > 1 ? '#ef4444' : `#${AMBER.clone().lerp(ORANGE, Math.max(0, ur)).getHexString()}`);
-
-function XRayMaterial() {
-  return <meshPhysicalMaterial color="#94a3b8" transparent opacity={0.16} depthWrite={false} roughness={0.2} />;
+export interface PileCapScene3DProps extends DrawingViewProps {
+  /** Controlled layers (default: the view's own state, kept while the page is open). */
+  layers?: Layers3D;
+  onLayersChange?: (layers: Layers3D) => void;
 }
 
-function Concrete({ g, edge }: { g: DesignInput['geometry']; edge: string }) {
-  const m = 0.001;
-  const colH = 800;
-  const pileL = 1000;
-  const cap = capCentre(g);
-  return (
-    <group>
-      <mesh position={to3D(cap.x, cap.y, g.h / 2)} renderOrder={1}>
-        <boxGeometry args={[g.Lx * m, g.h * m, g.Ly * m]} />
-        <XRayMaterial />
-        <Edges threshold={15} color={edge} />
-      </mesh>
-      <mesh position={[0, (g.h + colH / 2) * m, 0]} renderOrder={1}>
-        <boxGeometry args={[g.bc * m, colH * m, g.hc * m]} />
-        <XRayMaterial />
-        <Edges threshold={15} color={edge} />
-      </mesh>
-      {g.piles.map((p) => (
-        <mesh key={p.id} position={to3D(p.x, p.y, -pileL / 2)} renderOrder={1}>
-          {g.pileShape === 'CIRCULAR'
-            ? <cylinderGeometry args={[(g.Dp * m) / 2, (g.Dp * m) / 2, pileL * m, 32]} />
-            : <boxGeometry args={[g.Dp * m, pileL * m, g.Dp * m]} />}
-          <XRayMaterial />
-          <Edges threshold={15} color={edge} />
-        </mesh>
-      ))}
-    </group>
+const fsSupported = () => typeof document !== 'undefined' && !!document.fullscreenEnabled;
+
+export function PileCapScene3D({ result, ghost = null, highlightPileId = null, onPileClick, layers: layersProp, onLayersChange }: PileCapScene3DProps) {
+  const s = useStrings(S3D);
+  const palette = usePalette();
+  const st = useScene3DState();
+  const cutState = useCuts();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const descId = `v3d${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+
+  const [hover, setHover] = useState<string | null>(null);
+  const layers = layersProp ?? st.layers;
+  const updateLayers = useCallback(
+    (fn: (l: Layers3D) => Layers3D) => {
+      const controlled = !!(layersProp && onLayersChange);
+      const prev = controlled && layersProp ? layersProp : getScene3DState().layers;
+      const next = fn(prev);
+      // A pile or strut hidden under the pointer (X / B pressed while hovering) sends no pointer-out: drop the hover.
+      if (pickLayersChanged(prev, next)) setHover(null);
+      if (controlled) onLayersChange?.(next);
+      else setLayers3D(next);
+    },
+    [layersProp, onLayersChange],
   );
-}
+  useHotkeys(layerHotkeys(updateLayers));
 
-function strutFrame(p: PileResult, c: number, z: number) {
-  const start = to3D(p.xc, p.yc, c + z);
-  const end = to3D(p.x, p.y, c);
-  const dir = new THREE.Vector3().subVectors(end, start);
-  const length = dir.length();
-  const unit = dir.clone().normalize();
-  const quaternion = new THREE.Quaternion().setFromUnitVectors(Y_UP, unit);
-  const mid = start.clone().add(end).multiplyScalar(0.5);
-  return { start, end, unit, length, quaternion, mid };
-}
+  // ── models (pure math on the engine result) ──
+  const model = useMemo(() => buildSceneModel(result), [result]);
+  const cuts = useMemo(() => (layers.cuts ? (buildSceneModel(result, cutState)?.cuts ?? null) : null), [result, cutState, layers.cuts]);
+  const ghostModel = useMemo(() => (ghost && ghost.ok ? buildSceneModel(ghost) : null), [ghost]);
+  const diff = useMemo(() => (model && ghostModel ? diffScene(model, ghostModel) : null), [model, ghostModel]);
+  const changes = useMemo(() => (ghost ? ghostChanges(result, ghost, s) : []), [result, ghost, s]);
+  const chips = useMemo(() => (model ? pileChips(model) : []), [model]);
 
-function BottleStrut3D({ p, frame, showBulge, dimmed, selected, onSelect }: {
-  p: PileResult;
-  frame: ReturnType<typeof strutFrame>;
-  showBulge: boolean;
-  dimmed: boolean;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const rEnd = 0.5 * p.bef * 0.001;
-  const rMid = 0.5 * p.bspread * 0.001;
-  const L = frame.length;
-  const color = crushColor(p.URcrush);
-  return (
-    <group position={frame.mid} quaternion={frame.quaternion}>
-      <mesh onClick={(e) => { e.stopPropagation(); onSelect(); }}>
-        <cylinderGeometry args={[rEnd, rEnd, L, 24]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={selected ? 0.6 : 0.1}
-          transparent={dimmed} opacity={dimmed ? 0.2 : 1} />
-      </mesh>
-      {showBulge && (
-        <>
-          <mesh position={[0, L / 4, 0]} renderOrder={2}>
-            <cylinderGeometry args={[rEnd, rMid, L / 2, 24, 4, true]} />
-            <meshBasicMaterial color="#fb923c" wireframe transparent opacity={dimmed ? 0.08 : 0.28} depthWrite={false} />
-          </mesh>
-          <mesh position={[0, -L / 4, 0]} renderOrder={2}>
-            <cylinderGeometry args={[rMid, rEnd, L / 2, 24, 4, true]} />
-            <meshBasicMaterial color="#fb923c" wireframe transparent opacity={dimmed ? 0.08 : 0.28} depthWrite={false} />
-          </mesh>
-        </>
-      )}
-    </group>
-  );
-}
+  // ── interaction state ──
+  const [activeView, setActiveView] = useState<View3D | null>(st.view);
+  const [viewToken, setViewToken] = useState(0);
+  const [fitToken, setFitToken] = useState(0);
+  const [touched, setTouched] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [webgl] = useState(canUseWebGL);
+  const [fullscreen, setFullscreen] = useState(false);
+  const hoverId = hover && model?.piles.some((p) => p.id === hover) ? hover : null;
 
-function BurstingArrows3D({ frame, offset, length }: { frame: ReturnType<typeof strutFrame>; offset: number; length: number }) {
-  const n = frame.unit.clone().cross(frame.unit.clone().cross(Y_UP));
-  if (n.lengthSq() < 1e-9) return null;
-  n.normalize();
-  const head = 0.08;
-  return (
-    <>
-      {[1, -1].map((s) => {
-        const dirN = n.clone().multiplyScalar(s);
-        const q = new THREE.Quaternion().setFromUnitVectors(Y_UP, dirN);
-        const shaftMid = frame.mid.clone().addScaledVector(dirN, offset + length / 2);
-        const tip = frame.mid.clone().addScaledVector(dirN, offset + length + head / 2);
-        return (
-          <group key={s}>
-            <Cylinder args={[0.012, 0.012, length, 8]} position={shaftMid} quaternion={q}>
-              <meshBasicMaterial color="#dc2626" />
-            </Cylinder>
-            <Cone args={[0.035, head, 12]} position={tip} quaternion={q}>
-              <meshBasicMaterial color="#dc2626" />
-            </Cone>
-          </group>
-        );
-      })}
-    </>
-  );
-}
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!rootRef.current && document.fullscreenElement === rootRef.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
 
-function AntiBurstingCage3D({ g, d, r }: { g: DesignInput['geometry']; d: DesignInput['detailing']; r: DesignResult }) {
-  const cSide = 75;
-  const LX = g.Lx - 2 * cSide;
-  const LY = g.Ly - 2 * cSide;
-  const rad = (d.barDiameter * 0.001) / 2;
-  const spread = (n: number, L: number) => Array.from({ length: n }, (_, j) => (n === 1 ? 0 : -L / 2 + (j * L) / (n - 1)));
-  const layers = Array.from({ length: d.numLayers }, (_, k) => r.zBottomLayer + k * r.sv);
-  const cap = capCentre(g);
-  return (
-    <group position={to3D(cap.x, cap.y, 0)}>
-      {layers.map((zk) => (
-        <group key={zk}>
-          {spread(d.legsPerLayerX, LY).map((y) => (
-            <mesh key={`x${y}`} position={to3D(0, y, zk)} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[rad, rad, LX * 0.001, 8]} />
-              <meshStandardMaterial color="#3b82f6" />
-            </mesh>
-          ))}
-          {spread(d.legsPerLayerY, LX).map((x) => (
-            <mesh key={`y${x}`} position={to3D(x, 0, zk)} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[rad, rad, LY * 0.001, 8]} />
-              <meshStandardMaterial color="#06b6d4" />
-            </mesh>
-          ))}
-          <Line color="#3b82f6" lineWidth={2}
-            points={[[-LX / 2, -LY / 2], [LX / 2, -LY / 2], [LX / 2, LY / 2], [-LX / 2, LY / 2], [-LX / 2, -LY / 2]].map(([x, y]) => to3D(x, y, zk))} />
-        </group>
-      ))}
-    </group>
-  );
-}
+  const pick = useMemo<PickProps>(() => ({ onPick: onPileClick, onHover: setHover }), [onPileClick]);
 
-function Cameras({ mode, span, cy }: { mode: Viewer3DConfig['cameraMode']; span: number; cy: number }) {
-  const far = span * 4;
-  const zoom = 260 / span;
-  const target: [number, number, number] = [0, cy, 0];
-  return (
-    <>
-      {mode === 'PERSPECTIVE' && <PerspectiveCamera key={mode} makeDefault fov={40} position={[span * 1.25, cy + span * 0.9, span * 1.45]} />}
-      {mode === 'ORTHO_TOP' && <OrthographicCamera key={mode} makeDefault zoom={zoom} up={[0, 0, -1]} position={[0, far, 0]} />}
-      {mode === 'ORTHO_FRONT' && <OrthographicCamera key={mode} makeDefault zoom={zoom} position={[0, cy, far]} />}
-      {mode === 'ORTHO_SIDE' && <OrthographicCamera key={mode} makeDefault zoom={zoom} position={[far, cy, 0]} />}
-      <OrbitControls key={`c${mode}`} makeDefault target={target} enableRotate={mode === 'PERSPECTIVE'} />
-    </>
-  );
-}
+  const onView = (v: View3D) => {
+    setView3D(v);
+    setActiveView(v);
+    setViewToken((t) => t + 1);
+  };
+  /** The user moved the camera away from the preset (orbit, pan, zoom, axis gizmo). */
+  const onCameraLeave = () => {
+    setActiveView(null);
+    setTouched(true);
+  };
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void rootRef.current?.requestFullscreen?.().catch(() => undefined);
+  };
 
-const TOGGLES: Array<[keyof Viewer3DConfig, Key]> = [
-  ['showConcreteShell', 'tShell'],
-  ['showStrutAndTie', 'tStm'],
-  ['showBottleBulge', 'tStruts'],
-  ['showBurstingArrows', 'tArrows'],
-  ['showRebarCage', 'tCage'],
-  ['showLabels', 'tLabels'],
-];
-const CAMS: Array<[Viewer3DConfig['cameraMode'], Key]> = [
-  ['PERSPECTIVE', 'camIso'],
-  ['ORTHO_TOP', 'camTop'],
-  ['ORTHO_FRONT', 'camFront'],
-  ['ORTHO_SIDE', 'camSide'],
-];
+  if (!model) {
+    return (
+      <div className="v3" data-invalid="">
+        <p className="v3-empty" role="status">
+          {s.invalid}
+        </p>
+      </div>
+    );
+  }
 
-export default function PileCapScene3D({ input, result, view, dark, onViewChange, onSelectPile }: {
-  input: DesignInput;
-  dark: boolean;
-  result: DesignResult;
-  view: Viewer3DConfig;
-  onViewChange: (v: Viewer3DConfig) => void;
-  onSelectPile: (id: number | null) => void;
-}) {
-  const t = useT();
-  const g = input.geometry;
-  const active = result.piles.filter((p) => p.active);
-  const frames = new Map(active.map((p) => [p.id, strutFrame(p, g.c, result.z)]));
-  const maxT = Math.max(1, ...active.map((p) => p.Tperp));
-  const span = Math.max(g.Lx, g.Ly, g.h + 1800) * 0.001;
+  const summary = s.model(fmtInt(model.L), fmtInt(model.B), fmtInt(model.H), model.piles.length, fmt(model.maxStrutRatio, 2));
 
   return (
-    <div className="absolute inset-0 bg-viewport">
-      <Canvas onPointerMissed={() => onSelectPile(null)}>
-        <Cameras mode={view.cameraMode} span={span} cy={(g.h * 0.001) / 2} />
-        <ambientLight intensity={0.8} />
-        <directionalLight position={[4, 8, 5]} intensity={1.6} />
-        {view.showConcreteShell && <Concrete g={g} edge={dark ? '#64748b' : '#334155'} />}
-        {view.showRebarCage && <AntiBurstingCage3D g={g} d={input.detailing} r={result} />}
-        {active.map((p) => {
-          const f = frames.get(p.id)!;
-          const dimmed = view.selectedPileId !== null && view.selectedPileId !== p.id;
-          return (
-            <group key={p.id}>
-              {view.showStrutAndTie && (
-                <>
-                  <BottleStrut3D p={p} frame={f} showBulge={view.showBottleBulge} dimmed={dimmed}
-                    selected={view.selectedPileId === p.id} onSelect={() => onSelectPile(p.id)} />
-                  <Line points={[to3D(p.xc, p.yc, g.c), f.end]} color={dark ? '#94a3b8' : '#334155'} lineWidth={3} />
-                </>
-              )}
-              {view.showBurstingArrows && !dimmed && p.a > 0 && (
-                <BurstingArrows3D frame={f} length={0.12 + (0.3 * p.Tperp) / maxT}
-                  offset={0.5 * 0.001 * (view.showBottleBulge ? p.bspread : p.bef)} />
-              )}
-              {view.showLabels && !dimmed && (
-                <Html position={f.mid} distanceFactor={6} center zIndexRange={[10, 0]}>
-                  <div className="pointer-events-none whitespace-nowrap rounded-sm border border-line bg-panel/95 px-1.5 py-1 font-mono text-[10px] leading-tight text-ink shadow-sm">
-                    <b>P{p.id}</b> θ {fmt(p.theta, 1)}°<br />
-                    Fc {fmt(p.Fc, 0)} kN<br />
-                    T⊥ {fmt(p.Tperp, 0)} kN
-                  </div>
-                </Html>
-              )}
-            </group>
-          );
-        })}
-        <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
-          <GizmoViewport labels={['X', 'Z', '-Y']} labelColor="white" />
-        </GizmoHelper>
-      </Canvas>
-
-      <div className="absolute top-2 right-2 flex max-w-[min(100%-1rem,30rem)] flex-col items-end gap-1.5">
-        <div className="flex flex-wrap justify-end gap-1">
-          {TOGGLES.map(([k, label]) => (
-            <button key={k} className="btn" aria-pressed={view[k] as boolean} onClick={() => onViewChange({ ...view, [k]: !view[k] })}>
-              {t(label)}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap justify-end gap-1">
-          {CAMS.map(([mode, label]) => (
-            <button key={mode} className="btn" aria-pressed={view.cameraMode === mode} onClick={() => onViewChange({ ...view, cameraMode: mode })}>
-              {t(label)}
-            </button>
-          ))}
-        </div>
+    <div ref={rootRef} className="v3" data-an-wide={st.wide ? '' : undefined} data-fs={fullscreen ? '' : undefined}>
+      <Toolbar3D
+        s={s}
+        layers={layers}
+        onToggleLayer={(k: Layer3D) => updateLayers((l) => toggleLayer(l, k))}
+        activeView={activeView}
+        onView={onView}
+        onFit={() => setFitToken((t) => t + 1)}
+        wide={st.wide}
+        onWide={() => setWide3D(!st.wide)}
+        fullscreen={fsSupported() ? fullscreen : null}
+        onFullscreen={toggleFullscreen}
+        layersOpen={layersOpen}
+        onLayersOpen={setLayersOpen}
+      />
+      <div
+        className="v3-stage"
+        role="region"
+        aria-label={s.region}
+        aria-describedby={descId}
+        data-hover={hoverId && onPileClick ? '' : undefined}
+        onPointerDown={() => {
+          setTouched(true);
+          setLayersOpen(false);
+        }}
+      >
+        <p id={descId} className="sr-only">
+          {summary}
+          {highlightPileId ? ` ${s.marked(highlightPileId)}.` : ''}
+        </p>
+        {webgl ? (
+          <Canvas
+            className="v3-canvas"
+            aria-hidden="true"
+            frameloop="demand"
+            dpr={[1, 2]}
+            flat
+            camera={{ fov: FOV_DEG, near: 0.01, far: 500, position: [4, 3, 6] }}
+            gl={{ antialias: true, alpha: true }}
+            onCreated={({ gl }) => {
+              gl.localClippingEnabled = true;
+              gl.toneMapping = NeutralToneMapping;
+            }}
+            onPointerMissed={(e) => {
+              // a left click on empty space unmarks the pile (not the right click that starts a pan)
+              if (e.type === 'click' && highlightPileId && onPileClick) onPileClick(highlightPileId);
+            }}
+            fallback={<p className="v3-empty">{s.noWebgl}</p>}
+          >
+            <Scene
+              model={model}
+              cuts={cuts}
+              ghostModel={ghostModel}
+              diff={diff}
+              layers={layers}
+              highlightId={highlightPileId}
+              hoverId={hoverId}
+              pick={pick}
+              s={s}
+              palette={palette}
+            />
+            <CameraRig
+              bounds={model.bounds}
+              view={st.view}
+              viewToken={viewToken}
+              fitToken={fitToken}
+              autoFrame={activeView !== null}
+              onUserStart={onCameraLeave}
+            />
+            <Gizmo palette={palette} onTurn={onCameraLeave} />
+          </Canvas>
+        ) : (
+          <p className="v3-empty" role="status">
+            {s.noWebgl}
+          </p>
+        )}
+        <Hud3D
+          s={s}
+          chips={chips}
+          highlightId={highlightPileId}
+          onChip={onPileClick}
+          onChipHover={setHover}
+          ghost={ghostModel !== null}
+          changes={changes}
+          hint={webgl && !touched}
+        />
       </div>
     </div>
+  );
+}
+
+interface SceneProps {
+  model: SceneModel;
+  cuts: SceneModel['cuts'] | null;
+  ghostModel: SceneModel | null;
+  diff: GhostDiff | null;
+  layers: Layers3D;
+  highlightId: string | null;
+  hoverId: string | null;
+  pick: PickProps;
+  s: Strings3D;
+  palette: Palette3D;
+}
+
+/** Everything inside the canvas but the camera rig and the gizmo. */
+function Scene({ model, cuts, ghostModel, diff, layers, highlightId, hoverId, pick, s, palette }: SceneProps) {
+  return (
+    <>
+      <Lights palette={palette} />
+      {layers.bottom && (
+        <>
+          <BarLayer group={model.bottomX} color={palette.bottom} />
+          <BarLayer group={model.bottomY} color={palette.bottom} />
+        </>
+      )}
+      {layers.burstL && <BarLayer group={model.burstX} color={palette.burstL} />}
+      {layers.burstB && <BarLayer group={model.burstY} color={palette.burstB} />}
+      {layers.concrete && <ConcreteLayer model={model} palette={palette} highlightId={highlightId} hoverId={hoverId} pick={pick} />}
+      {layers.strut && <StrutLayer model={model} palette={palette} highlightId={highlightId} hoverId={hoverId} pick={pick} />}
+      {layers.zone && model.zone && <ZoneLayer zone={model.zone} palette={palette} />}
+      {layers.stm && <StmLayer model={model} palette={palette} highlightId={highlightId} />}
+      {layers.cuts && cuts && <CutLayer cuts={cuts} palette={palette} />}
+      <LabelLayer model={model} labels={layers.labels} highlightId={highlightId} hoverId={hoverId} s={s} />
+      {ghostModel && diff && <GhostLayer ghost={ghostModel} diff={diff} layers={layers} palette={palette} />}
+    </>
   );
 }

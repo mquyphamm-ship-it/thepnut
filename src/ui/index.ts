@@ -1,0 +1,54 @@
+/**
+ * UI primitives (styled by the design tokens and shared classes of src/index.css).
+ * Import from 'src/ui' only: `import { Button, Field, NumberInput } from '../ui';`
+ */
+export { Button, IconButton } from './Button';
+export type { ButtonProps, ButtonSize, ButtonVariant, IconButtonProps } from './Button';
+export { Card } from './Card';
+export type { CardProps } from './Card';
+export { Field } from './Field';
+export type { FieldProps } from './Field';
+export { NumberInput } from './NumberInput';
+export type { NumberInputProps } from './NumberInput';
+export { Select } from './Select';
+export type { SelectOption, SelectProps } from './Select';
+export { Segmented } from './Segmented';
+export type { SegmentedOption, SegmentedProps } from './Segmented';
+export { Switch } from './Switch';
+export type { SwitchProps } from './Switch';
+export { Tabs, TabPanel } from './Tabs';
+export type { TabItem, TabPanelProps, TabsProps } from './Tabs';
+export { StatusPill, Badge } from './StatusPill';
+export type { BadgeTone, Status } from './StatusPill';
+export { Meter } from './Meter';
+export type { MeterProps } from './Meter';
+export { Num } from './Num';
+export type { NumProps } from './Num';
+export { KeyFigure } from './KeyFigure';
+export type { KeyFigureProps } from './KeyFigure';
+export { Swatch, SwatchToggle } from './SwatchToggle';
+export type { SwatchKind, SwatchToggleProps } from './SwatchToggle';
+export { Legend } from './Legend';
+export type { LegendItem, LegendProps } from './Legend';
+export { Skeleton } from './Skeleton';
+export type { SkeletonProps } from './Skeleton';
+export { Notice } from './Notice';
+export type { NoticeProps, NoticeTone } from './Notice';
+export { NumText, EngineText } from './engineText';
+export type { EngineTextProps, NumTextProps } from './engineText';
+export { engineMarkup, engineRuns, glueRelations, splitNumbers } from './engineMarkup';
+export type { EngineRun, EquationRun, NumToken } from './engineMarkup';
+export { Kbd, KeyCombo } from './Kbd';
+export { Tooltip } from './Tooltip';
+export type { TooltipProps } from './Tooltip';
+export { Dialog, Drawer } from './Dialog';
+export type { DialogProps, DrawerProps } from './Dialog';
+export { Collapsible } from './Collapsible';
+export type { CollapsibleProps } from './Collapsible';
+export { Sym } from './Sym';
+export { renderSymbol, symbolText } from './symbol';
+export { ariaKeyShortcut, keyLabel, splitCombo } from './keys';
+export { formatNumberInput, parseNumberInput } from './parseNumber';
+export { useIndicator } from './useIndicator';
+export { useFieldContext } from './fieldContext';
+export { cx, prefersReducedMotion } from './cx';

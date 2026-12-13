@@ -1,271 +1,539 @@
-import { lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
-import { Box, CircleHelp, Cloud, Languages, Moon, PencilRuler, Sun, Wand2 } from 'lucide-react';
-import { calculate, type DesignInput, type Viewer3DConfig } from './core/calculationEngine';
-import { costOf, DEFAULT_VN_COST_RATES, type CostUnitRates, type OptimizationCandidate } from './core/costOptimizer';
-import { fmt, money } from './core/format';
-import { BAR_DIAMETERS, DEFAULT_INPUT } from './core/presets';
-import { LangContext, useT, type Key, type Lang } from './i18n';
-import { supabase } from './lib/supabase';
-import AutoFixPanel from './components/AutoFixPanel';
-import CloudPanel, { type CurrentDesign } from './components/CloudPanel';
-import InputPanel from './components/InputPanel';
-import ResultsPanel from './components/ResultsPanel';
-import Section2D from './components/Section2D';
-import Report from './components/Report';
-import Tour from './components/Tour';
+/**
+ * App shell: one 56 px header row (tool mark and brand · the two-step stepper · status chip, "Mô phỏng 4D" |
+ * "Lưu thiết kế", language, theme, shortcuts), a notice that floats under the header, hash-routed pages with a
+ * fade + 8 px rise, route skeletons while a page chunk loads, and the global hotkeys (Ctrl+Enter, E, ?).
+ * The 4D page (#/bim) sits outside the two-step flow of spec §2: it only reads the result.
+ */
+import { Boxes, ChevronRight, CircleHelp, Moon, Save, Sun } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useHotkeys } from './app/hotkeys';
+import { blockedNotice, blockingErrors, headerStatus } from './app/shell';
+import ShortcutsDialog from './app/ShortcutsDialog';
+import { useDesign, useRoute, useUi, type Route } from './app/store';
+import type { CurrentDesign } from './components/CloudPanel';
+import { focusField, scrollToSection } from './components/input/dom';
+import { inputIssues } from './components/input/model';
+import type { Lang } from './core/types';
+import InputPage from './pages/InputPage';
+import { Button, Drawer, IconButton, Kbd, Notice, NumText, Segmented, Skeleton, StatusPill, Tooltip } from './ui';
 
-const PileCapScene3D = lazy(() => import('./components/viewer3d/PileCapScene3D'));
+/** Warm a lazy chunk (hover, focus, idle). A failed fetch is left to the page's own lazy() load to report. */
+const prefetch = (load: () => Promise<unknown>) => void load().catch(() => undefined);
 
-const DEFAULT_VIEW: Viewer3DConfig = {
-  showConcreteShell: true,
-  showStrutAndTie: true,
-  showBottleBulge: true,
-  showBurstingArrows: true,
-  showRebarCage: true,
-  showLabels: true,
-  cameraMode: 'PERSPECTIVE',
-  selectedPileId: null,
-};
+const loadAnalysis = () => import('./pages/AnalysisPage');
+const AnalysisPage = lazy(loadAnalysis);
+// The 4D page pulls three.js: loaded on demand, with the three.js console filter (drops only the THREE.Clock
+// deprecation warning of each Canvas mount) so three stays out of the start bundle.
+const loadBim = () => Promise.all([import('./pages/BimPage'), import('./app/threeConsole')]).then(([page]) => page);
+const BimPage = lazy(loadBim);
 
-type Theme = 'dark' | 'light';
-
-export default function App() {
-  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('lang') === 'en' ? 'en' : 'vi'));
-  const setLang = (l: Lang) => {
-    localStorage.setItem('lang', l);
-    setLangState(l);
-  };
-  useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
-
-  return (
-    <LangContext.Provider value={{ lang, setLang }}>
-      <Dashboard />
-    </LangContext.Provider>
-  );
+// Supabase (≈ 180 kB) loads with the save drawer. A magic-link sign-in returns with the session in the URL
+// (#access_token=… or ?code=…): load it at once so the client can read and clear it.
+const loadCloud = () => import('./components/CloudPanel');
+const CloudPanel = lazy(loadCloud);
+if (typeof window !== 'undefined' && /access_token=|refresh_token=|error_description=|[?&]code=/.test(window.location.hash + window.location.search)) {
+  prefetch(loadCloud);
 }
 
-const CAMERA_KEYS: Viewer3DConfig['cameraMode'][] = ['PERSPECTIVE', 'ORTHO_TOP', 'ORTHO_FRONT', 'ORTHO_SIDE'];
-const VIEW_KEYS: Record<string, keyof Viewer3DConfig> = { x: 'showConcreteShell', b: 'showBottleBulge', r: 'showRebarCage' };
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** How long the header notice stays (unless the pointer or focus rests on it), and its exit fade (--m-out). */
+const NOTICE_MS = 6000;
+const NOTICE_OUT_MS = 200;
 
-function Dashboard() {
-  const t = useT();
-  const { lang } = useContext(LangContext);
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('theme') === 'light' ? 'light' : 'dark'));
-  const [input, setInput] = useState<DesignInput>(DEFAULT_INPUT);
-  const [preview, setPreview] = useState<DesignInput | null>(null);
-  const [view, setView] = useState<Viewer3DConfig>(DEFAULT_VIEW);
-  const [tab, setTab] = useState<'3d' | '2d'>('3d');
-  const [showReport, setShowReport] = useState(false);
-  const [showCloud, setShowCloud] = useState(false);
-  const [showAutoFix, setShowAutoFix] = useState(false);
-  const [rates, setRates] = useState<CostUnitRates>(DEFAULT_VN_COST_RATES);
-  const [toast, setToast] = useState<string | null>(null);
-  const [showTour, setShowTour] = useState(false);
+const S = {
+  vi: {
+    title: 'Đài cọc · STM & Bursting',
+    titleShort: 'Đài cọc',
+    titleRest: ' · STM & Bursting',
+    skip: 'Bỏ qua đến nội dung',
+    steps: 'Các bước thiết kế',
+    step1: 'Nhập số liệu',
+    step2: 'Phân tích',
+    step2Hint: 'Phím tắt: Ctrl + Enter',
+    step2Locked: (n: number) => `Sửa ${n}\u00a0lỗi số liệu để phân tích`,
+    toError: 'Đến ô lỗi',
+    statusTitle: 'Trạng thái tổng của thiết kế',
+    lang: 'Ngôn ngữ',
+    toDark: 'Chuyển sang giao diện tối',
+    toLight: 'Chuyển sang giao diện sáng',
+    save: 'Lưu thiết kế',
+    saveTitle: 'Lưu thiết kế',
+    saveDesc: 'Lưu vào tài khoản, hoặc tải tệp .json về máy để mở lại sau.',
+    shortcuts: 'Phím tắt (?)',
+    loading: 'Đang tải trang phân tích…',
+    loadingBim: 'Đang tải trang mô phỏng 4D…',
+    bim: 'Mô phỏng 4D',
+    bimTitle: 'Xem đài được thi công và chịu tải, từ kết quả phân tích',
+    loadingCloud: 'Đang tải…',
+    footerA: 'Nhấn',
+    footerB: 'để xem phím tắt',
+  },
+  en: {
+    title: 'Pile cap · STM & Bursting',
+    titleShort: 'Pile cap',
+    titleRest: ' · STM & Bursting',
+    skip: 'Skip to content',
+    steps: 'Design steps',
+    step1: 'Input',
+    step2: 'Analysis',
+    step2Hint: 'Shortcut: Ctrl + Enter',
+    step2Locked: (n: number) => `Fix ${n}\u00a0input error${n === 1 ? '' : 's'} to analyse`,
+    toError: 'Go to the error',
+    statusTitle: 'Overall design status',
+    lang: 'Language',
+    toDark: 'Switch to the dark theme',
+    toLight: 'Switch to the light theme',
+    save: 'Save design',
+    saveTitle: 'Save design',
+    saveDesc: 'Save to your account, or download a .json file to open later.',
+    shortcuts: 'Keyboard shortcuts (?)',
+    loading: 'Loading the analysis page…',
+    loadingBim: 'Loading the 4D simulation…',
+    bim: '4D simulation',
+    bimTitle: 'Watch the cap being built and loaded, from the analysis result',
+    loadingCloud: 'Loading…',
+    footerA: 'Press',
+    footerB: 'for shortcuts',
+  },
+};
+
+const PAGE_NAME: Record<Route, Record<Lang, string>> = {
+  input: { vi: 'Nhập số liệu', en: 'Input' },
+  analysis: { vi: 'Phân tích', en: 'Analysis' },
+  bim: { vi: 'Thi công & truyền lực', en: 'Construction & load path' },
+};
+
+const LANG_OPTIONS = [
+  { value: 'vi' as const, label: 'VI', title: 'Tiếng Việt' },
+  { value: 'en' as const, label: 'EN', title: 'English' },
+];
+
+/** The header notice: a nonce (a repeated Ctrl+Enter restarts it) and its exit phase. */
+type NoticeState = { id: number; closing: boolean } | null;
+
+export default function App() {
+  const { result } = useDesign();
+  const { route, go } = useRoute();
+  const { lang, setLang, theme, setTheme } = useUi();
+  const s = S[lang];
+
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
   const [current, setCurrent] = useState<CurrentDesign | null>(null);
-  const result = useMemo(() => calculate(input), [input]);
-  const previewResult = useMemo(() => preview && calculate(preview), [preview]);
-  const shown = preview ?? input;
-  const shownResult = previewResult ?? result;
-  const selectPile = (id: number | null) => setView((v) => ({ ...v, selectedPileId: v.selectedPileId === id ? null : id }));
+  const mainRef = useRef<HTMLElement>(null);
+  const okRef = useRef(result.ok);
+  const errorCount = blockingErrors(result);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('theme', theme);
-  }, [theme]);
+  useLayoutEffect(() => {
+    okRef.current = result.ok;
+  }, [result.ok]);
 
+  // ── Header notice: floats under the header, fades in, stays NOTICE_MS (paused while hovered or focused), fades out.
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const [heldId, setHeldId] = useState<number | null>(null);
+  const showNotice = useCallback(() => setNotice((n) => ({ id: (n?.id ?? 0) + 1, closing: false })), []);
+  const closeNotice = useCallback(() => setNotice((n) => (n && !n.closing ? { ...n, closing: true } : n)), []);
+  const held = notice != null && heldId === notice.id;
   useEffect(() => {
-    if (localStorage.getItem('tourDone')) return;
-    // The tour measures its targets when it opens, so wait until the dashboard is on screen.
-    const id = setTimeout(() => setShowTour(true), 400);
-    return () => clearTimeout(id);
-  }, []);
+    if (!notice || notice.closing || held) return;
+    const t = window.setTimeout(closeNotice, NOTICE_MS);
+    return () => window.clearTimeout(t);
+  }, [notice, held, closeNotice]);
+  useEffect(() => {
+    if (!notice?.closing) return;
+    const t = window.setTimeout(() => setNotice(null), NOTICE_OUT_MS);
+    return () => window.clearTimeout(t);
+  }, [notice]);
 
+  // Step 2 needs a valid input. Landing on it (link, back button) or breaking the input while on it shows the
+  // notice (adjusted during render) and bounces back to step 1 without a history entry (effect below). A valid
+  // input again sends the notice out.
+  const blocked = route === 'analysis' && !result.ok;
+  const [prev, setPrev] = useState({ blocked: false, ok: result.ok });
+  if (prev.blocked !== blocked || prev.ok !== result.ok) {
+    setPrev({ blocked, ok: result.ok });
+    if (blocked) showNotice();
+    else if (result.ok) closeNotice();
+  }
   useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 6000);
-    return () => clearTimeout(id);
-  }, [toast]);
+    if (blocked) go('input', { replace: true });
+  }, [blocked, go]);
 
+  // Title, scroll and focus follow the route. Scroll and focus run only when the route really changes: comparing
+  // with the last route (not a "first render" flag) keeps StrictMode's second mount run and HMR from focusing
+  // <main> on load, so the first Tab still reaches the skip link.
+  const prevRoute = useRef(route);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || el.closest('input, select, textarea, [contenteditable="true"]')) return;
-      const k = e.key.toLowerCase();
-      const edit = setInput;
-      if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        const dh = e.key === 'ArrowUp' ? 50 : -50;
-        edit((i) => ({ ...i, geometry: { ...i.geometry, h: Math.max(i.geometry.c + 300, i.geometry.h + dh) } }));
-      } else if (k >= '1' && k <= '4') {
-        setView((v) => ({ ...v, cameraMode: CAMERA_KEYS[Number(k) - 1] }));
-      } else if (VIEW_KEYS[k]) {
-        setView((v) => ({ ...v, [VIEW_KEYS[k]]: !v[VIEW_KEYS[k]] }));
-      } else if (k === '[' || k === ']') {
-        edit((i) => {
-          const j = clamp(BAR_DIAMETERS.indexOf(i.detailing.barDiameter) + (k === ']' ? 1 : -1), 0, BAR_DIAMETERS.length - 1);
-          return { ...i, detailing: { ...i.detailing, barDiameter: BAR_DIAMETERS[j] } };
-        });
-      } else if (k === '-' || k === '=') {
-        edit((i) => ({ ...i, detailing: { ...i.detailing, numLayers: clamp(i.detailing.numLayers + (k === '=' ? 1 : -1), 2, 10) } }));
-      } else if (k === 'a') {
-        setShowAutoFix((s) => !s);
-      } else return;
-      e.preventDefault();
+    document.title = `${PAGE_NAME[route][lang]} · ${s.title}`;
+  }, [route, lang, s.title]);
+  useEffect(() => {
+    if (prevRoute.current === route) return;
+    prevRoute.current = route;
+    window.scrollTo({ top: 0 });
+    mainRef.current?.focus({ preventScroll: true });
+  }, [route]);
+
+  // Fetch the analysis bundle in the background once the input is valid.
+  useEffect(() => {
+    if (!result.ok) return;
+    const t = window.setTimeout(() => prefetch(loadAnalysis), 1200);
+    return () => window.clearTimeout(t);
+  }, [result.ok]);
+
+  const tryAnalyse = () => {
+    // Deferred one tick so a value committed by the same Ctrl+Enter (NumberInput) is already in the result.
+    window.setTimeout(() => {
+      if (okRef.current) go('analysis');
+      else showNotice();
+    }, 0);
+  };
+
+  /** The notice's action: the first field with an error (the input page's own helpers), from any page. */
+  const toFirstError = () => {
+    closeNotice();
+    const focus = () => {
+      const k = inputIssues(result).first;
+      if (k) focusField(k);
+      else scrollToSection('materials');
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const startTour = () => {
-    setShowAutoFix(false);
-    setPreview(null);
-    setTab('3d');
-    setShowTour(true);
-  };
-  const endTour = () => {
-    localStorage.setItem('tourDone', '1');
-    setShowTour(false);
+    if (route === 'input') focus();
+    else {
+      go('input');
+      // after the route change has scrolled to the top and focused <main>
+      window.setTimeout(focus, 60);
+    }
   };
 
-  const apply = (c: OptimizationCandidate) => {
-    const before = costOf(input, result, rates);
-    const after = costOf(c.input, calculate(c.input), rates);
-    const dCost = after.total - before.total;
-    const dSteel = after.burstingSteelMassKg - before.burstingSteelMassKg;
-    setInput(c.input);
-    setPreview(null);
-    setToast(`${t('applied')} · ${t('costLabel')} ${money(dCost, lang, true)} · ${t('burstSteel')} ${dSteel > 0 ? '+' : ''}${fmt(dSteel, 0)} kg`);
-  };
+  useHotkeys({
+    'ctrl+enter': tryAnalyse,
+    '?': () => setHelpOpen((o) => !o),
+    e: () => {
+      if (route === 'analysis') go('input');
+    },
+  });
+
+  const status = headerStatus(result, route, lang);
+  const saveLabel = current?.name ?? s.save;
 
   return (
     <>
-      <div className="no-print flex min-h-full flex-col xl:h-full">
-        <Header designName={current?.name} theme={theme} onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          onAutoFix={() => setShowAutoFix((s) => !s)} autoFixOpen={showAutoFix} onTour={startTour}
-          onOpenCloud={supabase ? () => setShowCloud(true) : undefined} />
-        <main className="grid flex-1 gap-3 p-3 lg:grid-cols-[minmax(320px,1fr)_2fr] xl:min-h-0 xl:grid-cols-[28fr_44fr_28fr]">
-          <aside className="card overflow-y-auto xl:min-h-0">
-            {showAutoFix ? (
-              <AutoFixPanel input={input} rates={rates} onRatesChange={setRates} onPreview={setPreview} onApply={apply}
-                onClose={() => { setShowAutoFix(false); setPreview(null); }} />
-            ) : (
-              <InputPanel input={input} result={result} onChange={setInput} />
+      <a href="#main" className="app-skip">
+        {s.skip}
+      </a>
+      <header className="app-top no-print">
+        <div className="app-top-in">
+          {/* The brand gives way first: the full name while it fits (a container query on the brand), else "Đài cọc". */}
+          <div className="app-brand @container flex-1 basis-0">
+            <ToolMark />
+            <h1>
+              <span className="sr-only">{s.title}</span>
+              <span aria-hidden="true">
+                {s.titleShort}
+                <span className="hidden @min-[200px]:inline">{s.titleRest}</span>
+              </span>
+            </h1>
+          </div>
+
+          <nav aria-label={s.steps} className="order-3 flex w-full justify-center lg:order-none lg:w-auto lg:flex-none">
+            <ol className="m-0 flex list-none items-center gap-1 p-0">
+              <li>
+                <button type="button" className="app-step" aria-current={route === 'input' ? 'step' : undefined} onClick={() => go('input')}>
+                  <span className="app-step-no" aria-hidden="true">
+                    1
+                  </span>
+                  {s.step1}
+                </button>
+              </li>
+              <li aria-hidden="true" className="app-step-sep flex">
+                <ChevronRight size={16} strokeWidth={2} />
+              </li>
+              <li>
+                <Tooltip content={result.ok ? s.step2Hint : s.step2Locked(errorCount)} side="bottom">
+                  <button
+                    type="button"
+                    className="app-step"
+                    aria-current={route === 'analysis' ? 'step' : undefined}
+                    aria-disabled={!result.ok || undefined}
+                    aria-keyshortcuts="Control+Enter"
+                    onPointerEnter={() => prefetch(loadAnalysis)}
+                    onFocus={() => prefetch(loadAnalysis)}
+                    onClick={() => (result.ok ? go('analysis') : showNotice())}
+                  >
+                    <span className="app-step-no" aria-hidden="true">
+                      2
+                    </span>
+                    {s.step2}
+                  </button>
+                </Tooltip>
+              </li>
+            </ol>
+          </nav>
+
+          <div className="app-actions flex-1 basis-0 justify-end">
+            {status && (
+              <StatusPill status={status.st} title={s.statusTitle} className="hidden sm:inline-flex">
+                {/* one span: the pill is a flex row with a gap, so loose text runs would each be spaced apart */}
+                <NumText text={status.text} className="min-w-0" />
+              </StatusPill>
             )}
-          </aside>
-          <section className="card flex min-h-[560px] flex-col overflow-hidden xl:min-h-0">
-            <div data-tour="tabs" className="flex gap-1 border-b border-line p-2">
-              <button className="btn" aria-pressed={tab === '3d'} onClick={() => setTab('3d')}>
-                <Box size={14} /> {t('tab3d')}
-              </button>
-              <button className="btn" aria-pressed={tab === '2d'} onClick={() => setTab('2d')}>
-                <PencilRuler size={14} /> {t('tab2d')}
-              </button>
-            </div>
-            <div data-tour="viewer" className="relative min-h-0 flex-1">
-              {tab === '3d' ? (
-                <Suspense fallback={null}>
-                  <PileCapScene3D input={shown} result={shownResult} view={view} dark={theme === 'dark'} onViewChange={setView} onSelectPile={selectPile} />
-                </Suspense>
-              ) : (
-                <div className="absolute inset-0 bg-white p-4">
-                  <Section2D input={shown} result={shownResult} />
-                </div>
-              )}
-              {preview && (
-                <div className="pointer-events-none absolute bottom-3 left-3 animate-pulse rounded-sm border border-accent bg-panel/90 px-2 py-1 font-mono text-[11px] font-medium tracking-wider text-accent">
-                  {t('previewing')}
-                </div>
-              )}
-            </div>
-          </section>
-          <aside className="card overflow-y-auto lg:col-span-2 xl:col-span-1 xl:min-h-0">
-            <ResultsPanel input={shown} result={shownResult} baseline={previewResult ? result : undefined} selectedPileId={view.selectedPileId}
-              onSelectPile={selectPile} onPrint={() => setShowReport(true)} />
-          </aside>
-        </main>
-        <StatusBar />
-      </div>
-      {toast && (
-        <div role="status" className="no-print fixed right-4 bottom-10 z-40 max-w-md rounded-md border border-accent bg-panel px-3 py-2 font-mono text-xs text-ink shadow-lg">
-          {toast}
+            <Tooltip content={s.bimTitle} side="bottom">
+              <Button
+                icon={<Boxes size={16} strokeWidth={2} aria-hidden="true" />}
+                aria-current={route === 'bim' ? 'page' : undefined}
+                className="app-bim-btn"
+                onPointerEnter={() => prefetch(loadBim)}
+                onFocus={() => prefetch(loadBim)}
+                onClick={() => go('bim')}
+              >
+                {s.bim}
+              </Button>
+            </Tooltip>
+            <span className="app-sep" aria-hidden="true" />
+            <Button
+              variant="ghost"
+              className="max-xl:w-9 max-xl:px-0"
+              icon={<Save size={16} strokeWidth={2} aria-hidden="true" />}
+              onPointerEnter={() => prefetch(loadCloud)}
+              onFocus={() => prefetch(loadCloud)}
+              onClick={() => setCloudOpen(true)}
+              aria-label={current ? `${s.save}: ${current.name}` : s.save}
+              title={saveLabel}
+            >
+              <span className="app-wide max-w-48 truncate leading-[1.4]">{saveLabel}</span>
+            </Button>
+            <Segmented value={lang} options={LANG_OPTIONS} onChange={setLang} ariaLabel={s.lang} />
+            <IconButton
+              variant="ghost"
+              label={theme === 'dark' ? s.toLight : s.toDark}
+              icon={theme === 'dark' ? <Sun size={16} strokeWidth={2} aria-hidden="true" /> : <Moon size={16} strokeWidth={2} aria-hidden="true" />}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            />
+            <IconButton variant="ghost" label={s.shortcuts} icon={<CircleHelp size={16} strokeWidth={2} aria-hidden="true" />} aria-keyshortcuts="?" onClick={() => setHelpOpen(true)} />
+          </div>
         </div>
+
+        {/* Always mounted, so the message is announced; the notice itself floats under the header (no layout shift). */}
+        <div role="status" aria-live="polite">
+          {notice && (
+            <Notice
+              key={notice.id}
+              tone="bad"
+              className="app-notice"
+              data-closing={notice.closing ? '' : undefined}
+              action={
+                <Button variant="ghost" size="sm" onClick={toFirstError}>
+                  {s.toError}
+                </Button>
+              }
+              onPointerEnter={() => setHeldId(notice.id)}
+              onPointerLeave={() => setHeldId(null)}
+              onFocus={() => setHeldId(notice.id)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeldId(null);
+              }}
+            >
+              <NumText text={blockedNotice(errorCount, lang)} />
+            </Notice>
+          )}
+        </div>
+      </header>
+
+      <main id="main" ref={mainRef} tabIndex={-1} className="app-main" data-route={route}>
+        <div key={route} className="app-page">
+          {route === 'bim' ? (
+            <Suspense fallback={<PageLoading route="bim" label={s.loadingBim} />}>
+              <BimPage />
+            </Suspense>
+          ) : route === 'analysis' && result.ok ? (
+            <Suspense fallback={<PageLoading route="analysis" label={s.loading} />}>
+              <AnalysisPage />
+            </Suspense>
+          ) : (
+            <InputPage />
+          )}
+        </div>
+      </main>
+
+      {route !== 'bim' && (
+        <footer className="app-footer no-print">
+          {s.footerA} <Kbd>?</Kbd> {s.footerB}
+        </footer>
       )}
-      {showTour && <Tour onClose={endTour} />}
-      {showReport && <Report input={input} result={result} onClose={() => setShowReport(false)} />}
-      {showCloud && (
-        <CloudPanel input={input} current={current} onSaved={setCurrent} onClose={() => setShowCloud(false)}
-          onLoad={(loaded, design) => { setInput(loaded); setCurrent(design); }} />
-      )}
+
+      <Drawer open={cloudOpen} onClose={() => setCloudOpen(false)} title={s.saveTitle} description={s.saveDesc}>
+        <Suspense fallback={<CloudLoading label={s.loadingCloud} />}>
+          <CloudPanel current={current} onCurrentChange={setCurrent} />
+        </Suspense>
+      </Drawer>
+      <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
     </>
   );
 }
 
-const HOTKEYS: Array<[string, Key | string]> = [
-  ['1–4', 'hkCamera'],
-  ['X B R', 'hkToggles'],
-  ['[ ]', 'φ'],
-  ['- =', 'hkLayers'],
-  ['⇧↑ ⇧↓', 'h ±50'],
-  ['A', 'hkAuto'],
-];
-
-function StatusBar() {
-  const t = useT();
-  const label = (k: string) => (k.startsWith('hk') ? t(k as Key) : k);
+/**
+ * Route skeleton while a page chunk loads: blocks shaped like the page (Skeleton), the loading text visually hidden
+ * in a status region. Analysis: header row, key-figure sheet, drawing card, side column. 4D: rail, toolbar,
+ * viewport, timeline.
+ */
+function PageLoading({ route, label }: { route: 'analysis' | 'bim'; label: string }) {
   return (
-    <footer data-tour="hotkeys" className="hidden flex-wrap gap-x-4 gap-y-1 border-t border-line bg-panel px-4 py-1.5 text-[11px] text-muted md:flex">
-      {HOTKEYS.map(([keys, k]) => (
-        <span key={keys} className="inline-flex items-center gap-1">
-          {keys.split(' ').map((key) => <kbd key={key}>{key}</kbd>)} {label(k)}
-        </span>
-      ))}
-    </footer>
+    <div className="app-skel" data-route={route}>
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      {route === 'analysis' ? <AnalysisSkeleton /> : <BimSkeleton />}
+    </div>
   );
 }
 
-function Header({ designName, theme, onToggleTheme, onAutoFix, autoFixOpen, onTour, onOpenCloud }: {
-  designName?: string;
-  theme: Theme;
-  onToggleTheme: () => void;
-  onAutoFix: () => void;
-  autoFixOpen: boolean;
-  onTour: () => void;
-  onOpenCloud?: () => void;
-}) {
-  const t = useT();
-  const { lang, setLang } = useContext(LangContext);
+/** A block on the ground (outside a sheet): one step darker than the ground, so it reads in both themes. */
+const ground = 'bg-rule';
+
+function AnalysisSkeleton() {
   return (
-    <header className="flex items-center justify-between gap-4 border-b border-line bg-panel px-4 py-2.5">
-      <div className="min-w-0">
-        <h1 className="truncate text-lg leading-tight">{t('appTitle')}</h1>
-        <p className="truncate text-xs text-muted">{t('appSubtitle')}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        <button data-tour="autofix" className="btn btn-primary mr-1" aria-pressed={autoFixOpen} onClick={onAutoFix}>
-          <Wand2 size={14} /> {t('autoFix')} <kbd>A</kbd>
-        </button>
-        {onOpenCloud && (
-          <button data-tour="cloud" className="btn mr-1 max-w-64" onClick={onOpenCloud}>
-            <Cloud size={14} /> <span className="truncate">{designName ?? t('cloud')}</span>
-          </button>
-        )}
-        <div data-tour="prefs" className="flex items-center gap-1">
-          <button className="btn" onClick={onTour} aria-label={t('tourReplay')} title={t('tourReplay')}>
-            <CircleHelp size={14} />
-          </button>
-          <button className="btn mr-1" onClick={onToggleTheme} aria-label={t('theme')} title={t('theme')}>
-            {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-          </button>
-          <Languages size={16} className="text-muted" />
-          {(['vi', 'en'] as const).map((l) => (
-            <button key={l} className="btn uppercase" aria-pressed={lang === l} onClick={() => setLang(l)}>
-              {l}
-            </button>
-          ))}
+    <>
+      <div data-area="head" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 pb-2">
+        <div className="grid gap-1">
+          <div className="flex h-9 items-center gap-3">
+            <Skeleton w={280} h={26} className={ground} />
+            <Skeleton w={64} h={28} className={ground} style={{ borderRadius: 999 }} />
+          </div>
+          <Skeleton w={360} h={16} className={ground} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Skeleton w={136} h={36} className={ground} />
+          <Skeleton w={232} h={36} className={ground} />
+          <span className="app-sep" aria-hidden="true" />
+          <Skeleton w={36} h={36} className={ground} />
+          <Skeleton w={36} h={36} className={ground} />
         </div>
       </div>
-    </header>
+
+      <div data-area="figs" className="ui-card ui-kf-row" style={{ '--kf-cols': 4 } as CSSProperties}>
+        {[176, 200, 188, 196].map((w, i) => (
+          <div key={i} className="ui-kf">
+            <Skeleton w={112} h={16} />
+            <Skeleton w={w} h={30} />
+            <Skeleton w="88%" h={14} />
+            <Skeleton w="64%" h={14} />
+            <Skeleton w="48%" h={14} />
+          </div>
+        ))}
+      </div>
+
+      <div data-area="draw" className="ui-card overflow-hidden">
+        <div className="flex h-11 items-center gap-6 border-b border-rule px-4">
+          {[72, 72, 96, 96, 88].map((w, i) => (
+            <Skeleton key={i} w={w} h={14} />
+          ))}
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <Skeleton w="44%" h={14} />
+          <Skeleton w={156} h={28} />
+        </div>
+        <div className="px-4 pb-4">
+          <Skeleton w="100%" h={540} radius="md" />
+        </div>
+      </div>
+
+      <div data-area="side" className="ui-card self-start">
+        <div className="flex items-center justify-between px-4 pt-4 pb-3">
+          <Skeleton w={88} h={20} />
+          <Skeleton w={72} h={14} />
+        </div>
+        <ul className="m-0 list-none px-4 pb-2">
+          {[128, 96, 116, 108, 140, 92, 124, 100].map((w, i) => (
+            <li key={i} className="flex h-10 items-center justify-between gap-3 border-t border-rule-2">
+              <Skeleton w={w} h={14} />
+              <Skeleton w={40} h={14} />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+function BimSkeleton() {
+  return (
+    <>
+      <div data-area="rail">
+        <Skeleton w={120} h={28} />
+        <Skeleton w={168} h={22} />
+        <Skeleton w={184} h={14} />
+        <Skeleton w="100%" h={28} />
+        <Skeleton w={72} h={14} className="mt-3" />
+        {[112, 96, 120, 128, 104, 92].map((w, i) => (
+          <div key={i} className="flex items-start gap-3 py-1">
+            <Skeleton w={8} h={8} className="mt-1 flex-none" style={{ borderRadius: 999 }} />
+            <div className="grid flex-1 gap-2">
+              <Skeleton w={w} h={14} />
+              <Skeleton w="62%" h={12} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div data-area="bar">
+        <Skeleton w={164} h={28} />
+        <Skeleton w={84} h={28} />
+        <Skeleton w={92} h={28} />
+        <Skeleton w={116} h={28} />
+        <Skeleton w={300} h={28} className="ml-auto" />
+        <Skeleton w={88} h={28} />
+      </div>
+      <div data-area="view" className="grid place-items-center bg-sheet-2">
+        <CapOutline />
+      </div>
+      <div data-area="time">
+        <Skeleton w={88} h={28} />
+        <Skeleton w={28} h={28} />
+        <Skeleton w={28} h={28} />
+        <Skeleton h={8} radius="xs" className="min-w-0 flex-1" />
+        <Skeleton w={112} h={16} />
+        <Skeleton w={40} h={28} />
+        <Skeleton w={176} h={14} />
+        <Skeleton w={148} h={28} />
+      </div>
+    </>
+  );
+}
+
+/** The 4D viewport placeholder: the cap, column stub and two piles as a 2 px outline (static, no loop). */
+function CapOutline() {
+  return (
+    <svg width="280" height="168" viewBox="0 0 280 168" fill="none" aria-hidden="true">
+      <g stroke="var(--rule)" strokeWidth="2" strokeLinejoin="round">
+        <rect x="120" y="2" width="40" height="34" />
+        <rect x="20" y="36" width="240" height="64" rx="2" />
+        <rect x="46" y="100" width="32" height="66" />
+        <rect x="202" y="100" width="32" height="66" />
+      </g>
+    </svg>
+  );
+}
+
+function CloudLoading({ label }: { label: string }) {
+  return (
+    <div className="grid gap-3">
+      <p role="status" className="sr-only">
+        {label}
+      </p>
+      <Skeleton w={136} h={16} />
+      <Skeleton w="92%" h={14} />
+      <Skeleton w="70%" h={14} />
+      <Skeleton w="100%" h={36} />
+    </div>
+  );
+}
+
+/** The tool's mark: cap, column, two piles and the dashed struts. */
+function ToolMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 36 36" aria-hidden="true" className="flex-none">
+      <rect x="2" y="10" width="32" height="14" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <rect x="14" y="2" width="8" height="8" fill="currentColor" />
+      <rect x="5" y="24" width="6" height="10" fill="currentColor" />
+      <rect x="25" y="24" width="6" height="10" fill="currentColor" />
+      <path d="M18 11 8 22.5M18 11l10 11.5" fill="none" stroke="var(--strut)" strokeWidth="1.7" strokeDasharray="3 2" />
+    </svg>
   );
 }

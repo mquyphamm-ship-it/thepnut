@@ -1,16 +1,37 @@
 <!doctype html>
-<html lang="vi" data-radius="sharp" data-theme="dark">
+<html lang="vi" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Thiết kế đài cọc theo mô hình giàn ảo (STM): kiểm tra nút, thanh chống và bố trí thép chống bứt tách (bursting) theo EC2, TCVN 5574:2018, AS 3600, ACI 318." />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='7' fill='%23ffffff'/%3E%3Crect x='3' y='11' width='30' height='12' rx='1.5' fill='none' stroke='%23142030' stroke-width='2.2'/%3E%3Crect x='14' y='3' width='8' height='8' fill='%23142030'/%3E%3Crect x='6' y='23' width='6' height='10' fill='%23142030'/%3E%3Crect x='24' y='23' width='6' height='10' fill='%23142030'/%3E%3Cpath d='M18 12 9 22M18 12l9 10' fill='none' stroke='%232a68d6' stroke-width='2' stroke-dasharray='3 2'/%3E%3C/svg%3E"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet" />
-    <title>Pile Cap Anti-Bursting · STM</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>Đài cọc · STM &amp; Bursting</title>
+    <script>
+      // Apply the saved theme and language before the first paint (no flash). Keys: src/app/store.tsx.
+      (function () {
+        try {
+          var t = localStorage.getItem('pilecap.v2.theme');
+          if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+          var l = localStorage.getItem('pilecap.v2.lang');
+          if (l === 'en' || l === 'vi') document.documentElement.setAttribute('lang', l);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>Ứng dụng cần JavaScript để chạy. · This app needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
