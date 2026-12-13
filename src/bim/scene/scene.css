@@ -1,0 +1,163 @@
+/*
+ * 4D viewport (src/bim/scene/BimViewport.tsx): the canvas container and the 3D labels of the scene, i.e. the hover /
+ * selection tags and the story labels of the load chapter (DomLabel boxes, see parts.tsx Tag).
+ *
+ * The labels are the app's .ui-label3d (src/index.css): a raised sheet with a hairline, the mark in bold display
+ * type with an 8 px status dot, the values in JetBrains Mono with tabular figures, symbol subscripts as .bim-tag-sub.
+ * A small pointer in the sheet colour, edged with --rule, ties the label to its element. Selected = accent border on
+ * --accent-soft, never a full accent fill. Story labels are placed every frame by the story layout (BimViewport,
+ * labelLayout.ts): moved by --dx / --dy clear of each other, of the page's cards and of the canvas edges, the pointer
+ * at --px over the anchor, or — moved away — tied to it by a hairline leader (--lx, --ly, --ll, --la); hidden
+ * (data-off) when there is no room. Earlier beats stay opaque and step their text down to --ink-2. Motion: enter
+ * --m-in, story beats --m-out, none under reduced motion.
+ */
+@layer components {
+  .bim-scene {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    /* exactly the view: a taller scene ran under the schedule drawer, with its labels and gizmo */
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .bim-scene > div {
+    /* R3F wrapper of the <canvas> */
+    width: 100%;
+    height: 100%;
+  }
+
+  /* DomLabel wrapper: the anchor sits on the element (top centre, a strut's mid-point), the label above it. */
+  .bim-tag-wrap {
+    pointer-events: none;
+  }
+  /* Same layer as .ui-label3d, higher specificity: one text flow (mark, line break, values) instead of a column. */
+  .ui-label3d.bim-tag {
+    display: block;
+    transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - 8px + var(--dy, 0px)));
+    font-variant-numeric: tabular-nums;
+    animation: bim-tag-in var(--m-in) var(--m-ease);
+  }
+  .bim-tag .dot {
+    vertical-align: 0.04em;
+  }
+  /* Line break between the mark and the values. */
+  .bim-tag-br {
+    display: block;
+    height: 2px;
+  }
+  /* Subscript of a symbol (T_{X}, A_{req}): smaller and lowered, without changing the label's line height. Like every
+     sub/sup in the app (src/index.css) it never goes below 10.5 px. */
+  .bim-tag-sub {
+    font-size: max(10.5px, 0.78em);
+    line-height: 0;
+    vertical-align: -0.28em;
+  }
+  .bim-tag[data-dot='strut'] {
+    --c: var(--strut);
+  }
+  .bim-tag[data-dot='ok'] {
+    --c: var(--ok);
+  }
+  .bim-tag[data-dot='warn'] {
+    --c: var(--warn);
+  }
+  .bim-tag[data-dot='fail'] {
+    --c: var(--bad);
+  }
+
+  /* Pointer: a small square turned 45°, in the sheet colour, with the hairline on its two lower sides. */
+  .bim-tag::after {
+    content: '';
+    position: absolute;
+    left: var(--px, 50%);
+    bottom: -5px;
+    width: 8px;
+    height: 8px;
+    margin-left: -4px;
+    background: var(--sheet);
+    border-right: var(--hair);
+    border-bottom: var(--hair);
+    transform: rotate(45deg);
+    transition:
+      border-color var(--m-out) var(--m-ease),
+      background-color var(--m-out) var(--m-ease);
+  }
+  .bim-tag[data-selected]::after {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  /* Leader of a story label moved away from its anchor: a hairline from the element to the nearest point of the box. */
+  .bim-story[data-moved]::before {
+    content: '';
+    position: absolute;
+    left: var(--lx, 50%);
+    top: var(--ly, 100%);
+    width: var(--ll, 0px);
+    height: 1px;
+    margin-top: -0.5px;
+    background: var(--ink-3);
+    transform: rotate(var(--la, 90deg));
+    transform-origin: 0 50%;
+  }
+  .bim-story[data-moved]::after {
+    display: none;
+  }
+
+  /* Story labels of the load chapter: shown once placed; the current beat fades in, earlier beats keep an opaque box
+     and step their text and dot down (the scene never shows through them). */
+  .ui-label3d.bim-story {
+    transition:
+      border-color var(--m-out) var(--m-ease),
+      background-color var(--m-out) var(--m-ease),
+      color var(--m-out) var(--m-ease),
+      opacity var(--m-in) var(--m-ease),
+      visibility 0s;
+  }
+  .ui-label3d.bim-story:not([data-placed]),
+  .ui-label3d.bim-story[data-off] {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .ui-label3d.bim-story[data-off] {
+    transition:
+      opacity var(--m-out) var(--m-ease),
+      visibility 0s linear var(--m-out);
+  }
+  .bim-story[data-story='now'] {
+    animation: bim-tag-in var(--m-out) var(--m-ease);
+  }
+  .bim-story[data-story='past'] {
+    color: var(--ink-2);
+    animation: bim-tag-settle var(--m-out) var(--m-ease);
+  }
+  .bim-story[data-story='past'] .dot {
+    background: color-mix(in oklab, var(--c, var(--strut)) 55%, var(--sheet));
+  }
+  .bim-story[data-story='past'][data-selected] {
+    color: var(--ink);
+  }
+  .bim-story[data-story='past'][data-selected] .dot {
+    background: var(--c, var(--strut));
+  }
+
+  @keyframes bim-tag-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes bim-tag-settle {
+    from {
+      color: var(--ink);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ui-label3d.bim-tag {
+      animation: none;
+    }
+    .ui-label3d.bim-story,
+    .ui-label3d.bim-story[data-off] {
+      transition: none;
+    }
+  }
+}

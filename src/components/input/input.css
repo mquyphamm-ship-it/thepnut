@@ -1,0 +1,1164 @@
+/*
+ * Input page ("Nhập số liệu") — styles of src/pages/InputPage.tsx and src/components/input/*.
+ *
+ * Same sheet system as src/index.css (spec §14): palette, type roles, spacing scale (4 · 8 · 12 · 16 · 24 · 32 · 48)
+ * and motion come only from the custom properties and .ui-* primitives defined there, so light / dark follow the
+ * tokens. Titles and labels are sentence case, never tracked capitals. Every rule lives in the `components` cascade
+ * layer, next to the .ui-* primitives: Tailwind utilities on the same element still win.
+ *
+ * Contents: page & layout · table of contents · form parts · coordinate table · quick result & "Phân tích" ·
+ * plan preview · input check · presets · responsive · reduced motion.
+ *
+ * --ip-top = height of the app's sticky top bar (set by InputPage); the table of contents and the right column
+ * stick below it. --pv-max = height of the plan drawing in the right column (set by InputPage so the column fits).
+ * --ip-go-h = height of the quick-result card, which stays pinned when the whole column does not fit (InputPage).
+ */
+
+@layer theme, base, components, utilities;
+
+@layer components {
+  @keyframes ip-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* ═══ Page & layout ══════════════════════════════════════════════════ */
+  .ip-page {
+    --ip-top: var(--topbar-h);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .ip-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ip-sub {
+    max-width: 70ch;
+    font: var(--t-body);
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+
+  /* One column below 1100 px (see Responsive); two columns from 1100 px. */
+  .ip-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .ip-form {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .ip-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .ip-aside {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  /* ═══ Table of contents: text tabs on a rule, a sliding accent underline ═══ */
+  .ip-toc {
+    position: sticky;
+    top: var(--ip-top);
+    z-index: 6;
+    margin-bottom: 16px;
+    background: var(--bg);
+  }
+  .ip-toc-scroll {
+    position: relative;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .ip-toc-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  /* the side that hides tabs fades out */
+  .ip-toc-scroll[data-fade='end'] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  }
+  .ip-toc-scroll[data-fade='start'] {
+    mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
+  }
+  .ip-toc-scroll[data-fade='both'] {
+    mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+  }
+  .ip-toc-list {
+    display: flex;
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    /* the strip's bottom edge; the indicator slides over it */
+    box-shadow: inset 0 -1px 0 var(--rule);
+  }
+  .ip-toc-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 14px/1 var(--f-ui);
+    white-space: nowrap;
+    cursor: pointer;
+    transition-property: background-color, color, transform;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  .ip-toc-btn:focus-visible {
+    outline-offset: -2px;
+  }
+  /* tabs tint on hover and press at .985, with no lift (index.css motion rules) */
+  .ip-toc-btn:active {
+    transform: scale(0.985);
+    transition-duration: var(--m-press);
+  }
+  .ip-toc-no {
+    font: 500 13px/1 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .ip-toc-btn[aria-current='location'] {
+    color: var(--ink);
+  }
+  .ip-toc-err {
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--bad-bg);
+    color: var(--bad);
+    font: 600 12px/1 var(--f-mono);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ip-toc-btn:hover {
+      background: var(--sheet-2);
+      color: var(--ink);
+      transition-duration: var(--m-in);
+    }
+  }
+
+  /* ═══ Form parts ═════════════════════════════════════════════════════ */
+  /* a click in the table of contents puts the card under the tabs */
+  .ip-sec {
+    scroll-margin-top: calc(var(--ip-top) + 56px);
+  }
+  .ip-sec:focus {
+    outline: none;
+  }
+  .ip-sec:focus-visible {
+    box-shadow: var(--ring);
+  }
+  /* the group number: plain mono text before the title */
+  .ip-sec-no {
+    margin-right: 8px;
+    font-family: var(--f-mono);
+    font-weight: 500;
+    color: var(--ink-3);
+  }
+
+  /* Field rows: the 56 px symbol gutter is always kept, so labels, hints and status lines share one left edge. */
+  /* align-content: a field next to a taller one (longer hint) keeps its control on the same line */
+  .ip-form .ui-field {
+    align-content: start;
+    padding: 8px 0;
+  }
+  .ip-form .ui-field:not([data-layout='stack']) {
+    grid-template-columns: 56px minmax(0, 1fr) var(--field-ctl, 140px);
+    grid-template-areas: 'sym label ctl' '. msg msg';
+    align-items: start;
+  }
+  /* top-aligned rows: a two-line label grows downwards, so the controls of both columns stay on one line; the first
+     label line and the symbol sit level with the 36 px control */
+  .ip-form .ui-field:not([data-layout='stack']) > .ui-field-label,
+  .ip-form .ui-field:not([data-layout='stack']) > .ui-field-sym {
+    padding-top: 8px;
+    line-height: 20px;
+  }
+  .ip-form .ui-field:not([data-layout='stack']) > .ui-field-ctl {
+    min-height: 36px;
+  }
+  /* no one-word last line in a two-line label or hint */
+  .ip-form .ui-field-label,
+  .ip-form .ui-field-hint {
+    text-wrap: pretty;
+  }
+  /* units inside error text take its colour */
+  .ip-form .ui-field-error .u {
+    color: inherit;
+  }
+  /* R_d left empty reads "không kiểm tra", not "không kiểm tra kN": the unit shows once a value is typed */
+  .ip-rd .ui-num:has(input:placeholder-shown) .ui-num-unit {
+    visibility: hidden;
+  }
+
+  /* status line (pile spacing, z, cover, R_d; the clean input check); in the form it starts at the label column */
+  .ip-rule {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .ip-form .ip-rule,
+  .ip-form .ip-rule-pad {
+    padding: 4px 0 8px calc(56px + 12px);
+  }
+  /* icons as tall as the first text line, so they centre on it without a nudge */
+  .ip-rule-ic {
+    flex: none;
+    height: 1lh;
+  }
+  .ip-rule[data-status='ok'] .ip-rule-ic {
+    color: var(--ok);
+  }
+  .ip-rule[data-status='warn'] {
+    color: var(--ink);
+  }
+  .ip-rule[data-status='warn'] .ip-rule-ic {
+    color: var(--warn);
+  }
+  .ip-rule[data-status='fail'] {
+    color: var(--bad);
+  }
+  .ip-rule[data-status='fail'] .u {
+    color: inherit;
+  }
+  .ip-pending {
+    margin: 0;
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+
+  /* a sub-group inside a card: a hairline and space, never a box */
+  .ip-group {
+    margin-top: 8px;
+    padding-top: 12px;
+    border-top: var(--hair-2);
+  }
+
+  /* pile section and pile type side by side, wrapping when narrow */
+  .ip-pair {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 48px;
+  }
+  .ip-pair-a {
+    flex: 0 1 auto;
+  }
+  .ip-pair-b {
+    flex: 1 1 280px;
+  }
+
+  .ip-subhead {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .ip-subhead-n {
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+  .ip-subhead-note {
+    margin-top: 4px;
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+  .ip-subhead-err {
+    margin-top: 4px;
+    font: var(--t-data);
+    color: var(--bad);
+  }
+  /* a small action under a field (reset of the bursting pitch) */
+  .ip-field-after {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: -4px;
+    padding-bottom: 8px;
+  }
+
+  /* θ of group 3: elevation sketch + key figure (θ coloured by status) and the lever arm */
+  .ip-theta-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .ip-theta {
+    flex: none;
+    overflow: visible;
+  }
+  .ip-theta-base {
+    stroke: var(--ink-3);
+    stroke-width: 1.2;
+  }
+  .ip-theta-strut {
+    stroke: var(--strut);
+    stroke-width: 3;
+    stroke-linecap: round;
+    transition: stroke var(--m-out) var(--m-ease);
+  }
+  .ip-theta[data-status='warn'] .ip-theta-strut {
+    stroke: var(--warn);
+  }
+  .ip-theta[data-status='fail'] .ip-theta-strut {
+    stroke: var(--bad);
+  }
+  .ip-theta-arc {
+    fill: none;
+    stroke: var(--ink-2);
+    stroke-width: 1.2;
+  }
+  .ip-theta-node {
+    fill: var(--strut);
+  }
+  .ip-theta-pile {
+    fill: var(--ink-3);
+  }
+  .ip-theta-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ip-theta-kf {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 32px;
+    margin: 0;
+  }
+  .ip-theta-kf dd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    margin: 4px 0 0;
+  }
+  .ip-theta-v {
+    font: var(--t-fig-s);
+    color: var(--ink);
+    white-space: nowrap;
+    transition: color var(--m-out) var(--m-ease);
+  }
+  .ip-theta-v[data-status='ok'] {
+    color: var(--ok);
+  }
+  .ip-theta-v[data-status='warn'] {
+    color: var(--warn);
+  }
+  .ip-theta-v[data-status='fail'] {
+    color: var(--bad);
+  }
+  .ip-theta-num {
+    animation: ip-fade var(--m-out) var(--m-ease);
+  }
+  .ip-theta-z {
+    font: 500 14px/1.3 var(--f-mono);
+    color: var(--ink);
+  }
+  .ip-theta-z .ui-run {
+    font-size: inherit;
+  }
+  .ip-theta-note {
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .ip-theta-note[data-status='fail'] {
+    color: var(--bad);
+  }
+
+  /* "Kết quả hiện tại" of groups 5 and 6: one key column, one value column */
+  .ip-readout h3 {
+    margin-bottom: 8px;
+  }
+  .ip-readout ul {
+    display: grid;
+    row-gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font: var(--t-data);
+  }
+  .ip-readout-row {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: baseline;
+  }
+  .ip-readout-k {
+    color: var(--ink-2);
+  }
+  .ip-readout-v {
+    min-width: 0;
+    color: var(--ink);
+  }
+  .ip-readout-v b {
+    font-weight: 600;
+  }
+  .ip-readout-d {
+    color: var(--ink-3);
+  }
+  @container (max-width: 559.98px) {
+    .ip-readout-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* ═══ Coordinate table (.ui-table, fixed columns) ═══════════════════ */
+  .ip-piles {
+    margin-top: 8px;
+  }
+  .ip-piles-scroll {
+    max-height: 392px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .ui-table.ip-piles-t {
+    table-layout: fixed;
+    width: auto;
+  }
+  .ip-col-id {
+    width: 5rem;
+  }
+  .ip-col-xy {
+    width: 8rem;
+  }
+  .ip-col-r {
+    width: 9rem;
+  }
+  .ip-col-act {
+    width: 3rem;
+  }
+  /* row heads: the pile id, in the row (the sticky head style is for the column heads only) */
+  .ui-table.ip-piles-t tbody th {
+    position: static;
+    padding: 8px 12px;
+    border-bottom: 0;
+    border-top: var(--hair-2);
+    background: transparent;
+    font: 600 13px/1.45 var(--f-mono);
+    color: var(--ink);
+  }
+  .ui-table.ip-piles-t tbody tr:first-child th {
+    border-top: 0;
+  }
+  .ui-table.ip-piles-t tbody tr[data-bad] {
+    background: var(--bad-bg);
+  }
+  .ui-table.ip-piles-t td.ip-pile-in {
+    padding: 4px 8px;
+  }
+  .ui-table.ip-piles-t td.ip-pile-act {
+    padding: 4px 8px;
+    text-align: right;
+  }
+  .ip-piles-err {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font: var(--t-data);
+    color: var(--bad);
+  }
+  .ip-piles-err .u {
+    color: inherit;
+  }
+  .ip-piles-ft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .ip-piles-sum {
+    margin-left: auto;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+
+  /* ═══ Quick result & "Phân tích" ═════════════════════════════════════ */
+  .ip-go {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+  }
+  .ip-go-hd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    min-width: 0;
+  }
+  .ip-go-title {
+    font: var(--t-title);
+    color: var(--ink);
+  }
+  /* four key figures, 2 × 2, each on a hairline */
+  .ip-go-figs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+  }
+  .ip-go-figs > .ui-kf {
+    padding-top: 12px;
+    border-top: var(--hair-2);
+  }
+  .ip-go-v {
+    display: inline-block;
+    animation: ip-fade var(--m-out) var(--m-ease);
+  }
+  .ip-go-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font: 500 14px/1.3 var(--f-ui);
+  }
+  .ip-go-status svg {
+    flex: none;
+    align-self: center;
+  }
+  .ip-go-status[data-status='ok'] {
+    color: var(--ok);
+  }
+  .ip-go-status[data-status='fail'] {
+    color: var(--bad);
+  }
+  .ip-go-status .num {
+    color: inherit;
+  }
+  .ip-go-locked {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .ip-go-why {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font: var(--t-body);
+    color: var(--ink);
+  }
+  .ip-go-why svg {
+    flex: none;
+    height: 1lh;
+    color: var(--bad);
+  }
+  .ip-go-act {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding-top: 12px;
+    border-top: var(--hair-2);
+  }
+  .ui-btn.ip-go-btn {
+    flex: none;
+    width: auto;
+    min-width: 220px;
+    height: 36px;
+  }
+  .ip-go-hint {
+    flex: 1 1 160px;
+    margin: 0;
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+  .ip-go-hint .ui-keys {
+    display: inline;
+    white-space: nowrap;
+  }
+
+  /* ═══ Plan preview ═══════════════════════════════════════════════════ */
+  .ip-plan .ip-plan-toggle {
+    display: none;
+  }
+  .ip-plan-body {
+    padding: 8px 16px 0;
+  }
+  .ip-plan .pv {
+    max-height: var(--pv-max, 320px);
+  }
+  .ip-plan-empty {
+    padding: 32px 8px;
+    text-align: center;
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+  .ip-plan-ecc {
+    margin: 4px 0 0;
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+
+  .pv {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: var(--f-mono);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  .pv-hatch {
+    stroke: var(--hatch);
+    stroke-width: 1.6;
+  }
+  .pv-axis {
+    stroke: var(--ink-3);
+    stroke-width: 0.8;
+    stroke-dasharray: 12 4 2 4;
+    opacity: 0.7;
+  }
+  .pv-axl {
+    fill: var(--ink-3);
+    font-size: 12px;
+    font-style: italic;
+  }
+  .pv-cap {
+    fill: var(--concrete);
+    stroke: var(--ink);
+    stroke-width: 1.6;
+    transition-property: x, y, width, height;
+    transition-duration: var(--m-slide);
+    transition-timing-function: var(--m-ease);
+  }
+  .pv-col {
+    stroke: var(--ink);
+    stroke-width: 1.4;
+    transition-property: x, y, width, height, stroke;
+    transition-duration: var(--m-slide);
+    transition-timing-function: var(--m-ease);
+  }
+  .pv-col.is-bad {
+    stroke: var(--bad);
+    stroke-width: 2.4;
+  }
+  .pv-strut {
+    stroke: var(--strut);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 4;
+    opacity: 0.85;
+    animation: ip-fade var(--m-out) var(--m-ease);
+  }
+  .pv-strut.is-hot {
+    stroke-width: 2.6;
+    opacity: 1;
+  }
+  .pv-pile {
+    transition: transform var(--m-slide) var(--m-ease);
+    animation: ip-fade var(--m-out) var(--m-ease);
+  }
+  .pv-pile-s {
+    fill: var(--sheet);
+    stroke: var(--ink-2);
+    stroke-width: 1.5;
+    transition:
+      fill var(--m-in) var(--m-ease),
+      stroke var(--m-in) var(--m-ease);
+  }
+  .pv-pile.is-tension .pv-pile-s {
+    stroke-dasharray: 4 3;
+  }
+  .pv-pile.is-bad .pv-pile-s {
+    fill: var(--bad-bg);
+    stroke: var(--bad);
+    stroke-width: 2.2;
+  }
+  .pv-pile.is-hot .pv-pile-s {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 2.4;
+  }
+  .pv-pile-id {
+    fill: var(--ink);
+    font-weight: 600;
+  }
+  .pv-pile.is-bad .pv-pile-id {
+    fill: var(--bad);
+  }
+  .pv-pile-r {
+    fill: var(--ink-2);
+  }
+  .pv-pile.is-tension .pv-pile-r {
+    fill: var(--bad);
+  }
+  .pv-cg circle {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.4;
+  }
+  .pv-cg line {
+    stroke: var(--ink);
+    stroke-width: 1.2;
+  }
+  .pv-cg.is-ecc circle,
+  .pv-cg.is-ecc line {
+    stroke: var(--warn);
+    stroke-width: 1.8;
+  }
+  .pv-cg .pv-ecc {
+    stroke: var(--warn);
+    stroke-width: 1.3;
+    stroke-dasharray: 3 3;
+  }
+  .pv-dim line {
+    stroke: var(--dim);
+    stroke-width: 0.9;
+  }
+  .pv-dim text {
+    fill: var(--dim);
+    font-size: 12px;
+  }
+
+  .ip-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 8px -16px 0;
+    padding: 8px 16px 12px;
+    border-top: var(--hair-2);
+    list-style: none;
+    font: var(--t-meta);
+    color: var(--ink-2);
+  }
+  .ip-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ip-legend i {
+    flex: none;
+    display: inline-block;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+  }
+  .ip-legend i[data-kind='col'] {
+    width: 16px;
+    border: 1px solid var(--ink);
+    /* the hatch of the column (a drawing convention, not decoration) */
+    background: repeating-linear-gradient(45deg, var(--hatch) 0 1.5px, transparent 1.5px 4px);
+  }
+  .ip-legend i[data-kind='pile'],
+  .ip-legend i[data-kind='pile-round'] {
+    border: 1.5px solid var(--ink-2);
+    background: var(--sheet);
+  }
+  .ip-legend i[data-kind='pile-round'] {
+    border-radius: 999px;
+  }
+  .ip-legend i[data-kind='strut'] {
+    width: 16px;
+    height: 0;
+    border-top: 2px dashed var(--strut);
+  }
+  .ip-legend i[data-kind='cg'],
+  .ip-legend i[data-kind='cg-ecc'] {
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+  }
+  .ip-legend i[data-kind='cg-ecc'] {
+    border-color: var(--warn);
+  }
+  .ip-legend i[data-kind='pile-r'] {
+    width: auto;
+    height: auto;
+    font: 600 12px/1 var(--f-mono);
+    font-style: normal;
+    color: var(--ink-2);
+  }
+  .ip-legend i[data-kind='tension'] {
+    border: 1.5px dashed var(--ink-2);
+  }
+  .ip-legend i[data-kind='bad'] {
+    border: 1.5px solid var(--bad);
+    background: var(--bad-bg);
+  }
+
+  /* ═══ Input check ════════════════════════════════════════════════════ */
+  .ip-check-grp {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ip-check-grp[data-tone='fail'] > .label {
+    color: var(--bad);
+  }
+  .ip-check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font: var(--t-data);
+    color: var(--ink);
+  }
+  .ip-check-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ip-check-ic {
+    flex: none;
+    height: 1lh;
+  }
+  .ip-check-tx {
+    min-width: 0;
+  }
+  .ip-check-grp[data-tone='fail'] .ip-check-ic {
+    color: var(--bad);
+  }
+  .ip-check-grp[data-tone='warn'] .ip-check-ic {
+    color: var(--warn);
+  }
+  .ip-check-grp[data-tone='info'] .ip-check-ic {
+    color: var(--ink-3);
+  }
+  .ip-fix {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .ip-fix-l {
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .ip-fix-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ip-fix-btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid color-mix(in oklab, var(--bad) 35%, var(--rule));
+    border-radius: var(--radius-sm);
+    background: var(--bad-bg);
+    color: var(--bad);
+    font: 500 13px/1 var(--f-ui);
+    white-space: nowrap;
+    cursor: pointer;
+    transition-property: transform, border-color;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  .ip-fix-sym {
+    font-family: var(--f-mono);
+    font-weight: 500;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ip-fix-btn:hover {
+      border-color: var(--bad);
+      transform: translateY(-1px);
+      transition-duration: var(--m-in);
+    }
+  }
+  .ip-fix-btn:active {
+    transform: scale(0.985);
+    transition-duration: var(--m-press);
+  }
+
+  /* ═══ Presets: one row in the column, tiles in the dialog ══════════════ */
+  .ip-presets {
+    padding: 12px 16px;
+  }
+  .ip-presets-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .ip-presets-row > .label {
+    flex: none;
+  }
+  /* a long preset name wraps to a second line before it is cut (the full name is in the tooltip) */
+  .ip-presets-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font: var(--t-body);
+    color: var(--ink);
+    text-wrap: pretty;
+  }
+  .ip-presets-row > .ui-btn {
+    flex: none;
+  }
+  .ip-presets-notice {
+    margin-top: 12px;
+  }
+
+  .ip-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 8px;
+  }
+  .ip-preset {
+    appearance: none;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-sm);
+    background: var(--sheet);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition-property: transform, background-color, border-color, box-shadow;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  .ip-preset-g {
+    color: var(--ink-2);
+    transition: color var(--m-out) var(--m-ease);
+  }
+  .ip-preset-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .ip-preset-t {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ip-preset-name {
+    min-width: 0;
+    font: 600 14px/1.3 var(--f-ui);
+    color: var(--ink);
+  }
+  .ip-preset-tag {
+    flex: none;
+  }
+  .ip-preset-m {
+    font: var(--t-meta);
+    color: var(--ink-2);
+  }
+  .ip-preset-d {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+  .ip-preset[aria-checked='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .ip-preset[aria-checked='true'] .ip-preset-g {
+    color: var(--accent);
+  }
+  .ip-preset:focus-visible {
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ip-preset:not([aria-checked='true']):hover {
+      border-color: var(--ink-3);
+      transform: translateY(-1px);
+      transition-duration: var(--m-in);
+    }
+  }
+  .ip-preset:active {
+    transform: scale(0.985);
+    transition-duration: var(--m-press);
+  }
+
+  /* ═══ Responsive ═════════════════════════════════════════════════════ */
+  @media (min-width: 1100px) {
+    /* the right column takes about 30 %: the form keeps two field columns wide enough for one- or two-line labels
+       on laptop widths (1280–1536 px) */
+    .ip-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(380px, 30%);
+      align-items: start;
+    }
+    /* the right column follows the reading position when all of it fits the window (InputPage sets data-fit) */
+    .ip-aside[data-fit='sticky'] {
+      position: sticky;
+      top: calc(var(--ip-top) + 16px);
+      max-height: none;
+      overflow: visible;
+    }
+    /* When it does not fit (laptops), the column runs the height of the form and the quick result with "Phân tích"
+       stays pinned at its top to the end of the form; the plan, the input check and the presets scroll under it. */
+    .ip-aside[data-fit='flow'] {
+      align-self: stretch;
+    }
+    .ip-aside[data-fit='flow'] > .ip-go {
+      position: sticky;
+      top: calc(var(--ip-top) + 16px);
+      z-index: 3;
+      box-shadow: var(--shadow-lift);
+    }
+    /* the 16 px gap above the pinned card: cards scrolling under it do not show through between it and the top bar */
+    .ip-aside[data-fit='flow'] > .ip-go::before {
+      content: '';
+      position: absolute;
+      left: -12px;
+      right: -12px;
+      bottom: 100%;
+      height: 17px;
+      background: var(--bg);
+      pointer-events: none;
+    }
+    /* a control reached with Tab stops below the pinned card, not under it */
+    .ip-aside[data-fit='flow'] > :not(.ip-go) :is(a[href], button, input, select, textarea, [tabindex]) {
+      scroll-margin-top: calc(var(--ip-top) + 32px + var(--ip-go-h, 280px));
+    }
+  }
+  @media (min-width: 1600px) {
+    .ip-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(420px, 32%);
+      column-gap: 24px;
+    }
+  }
+
+  /* One column: tabs, plan, form, input check, presets, and "Phân tích" as a bar at the bottom of the window. */
+  @media (max-width: 1099.98px) {
+    .ip-form,
+    .ip-aside {
+      display: contents;
+    }
+    .ip-toc {
+      order: -3;
+      margin-bottom: 0;
+    }
+    .ip-plan {
+      order: -2;
+    }
+    .ip-sections {
+      order: -1;
+    }
+    .ip-check {
+      order: 1;
+    }
+    .ip-presets {
+      order: 2;
+    }
+    .ip-go {
+      order: 3;
+      position: sticky;
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      z-index: 20;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 16px;
+      margin-top: 16px;
+      padding: 12px 16px;
+      box-shadow: var(--shadow-pop);
+    }
+    .ip-go-title,
+    .ip-go-figs,
+    .ip-go-hint {
+      display: none;
+    }
+    .ip-go-hd,
+    .ip-go-locked {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+    .ip-go[data-locked] .ip-go-hd {
+      display: none;
+    }
+    /* locked: the sentence on the left and the opaque "Sửa n lỗi" on the right, never a faded "Phân tích" */
+    .ip-go[data-locked] .ip-go-act {
+      display: none;
+    }
+    .ip-go-locked {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 16px;
+    }
+    .ip-go-locked > .ip-go-why {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+    .ip-go-locked > .ui-btn {
+      flex: none;
+      margin-left: auto;
+    }
+    .ip-go-act {
+      flex: none;
+      margin-left: auto;
+      padding-top: 0;
+      border-top: 0;
+    }
+    .ip-plan .ip-plan-toggle {
+      display: inline-flex;
+    }
+    .ip-plan[data-collapsed] .ip-plan-body {
+      display: none;
+    }
+    .ip-plan .pv {
+      max-height: 32vh;
+    }
+  }
+  @media (max-width: 560px) {
+    .ui-btn.ip-go-btn {
+      min-width: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pv-pile,
+    .pv-cap,
+    .pv-col,
+    .pv-strut,
+    .ip-go-v,
+    .ip-theta-num,
+    .ip-theta-strut,
+    .ip-toc-btn,
+    .ip-preset,
+    .ip-fix-btn {
+      transition: none;
+      animation: none;
+    }
+  }
+}

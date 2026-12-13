@@ -1,0 +1,472 @@
+/*
+ * 3D view ("Mô hình 3D", PileCapScene3D.tsx): toolbar, canvas stage, the overlays of its four corners and the labels
+ * DomLabel places over the canvas. Colours, type and motion come only from the tokens and shared classes of
+ * src/index.css (.ui-overlay, .ui-label3d, .ui-swt, Legend), so the view follows the light / dark theme; the WebGL
+ * colours are read from the same tokens (palette.ts).
+ *
+ * Corners: pile chips, then the Auto-fix changes, top-left · mouse hint top-right · strut legend bottom-left · axis gizmo
+ * bottom-right (in the canvas). Overlays are the raised level with a 12 px inset. The changes card sits on the left
+ * because the Auto-fix drawer, open while an option is previewed, covers the right side of the stage.
+ * Stacking inside .v3 (isolated): canvas · strut labels 10–19 · hovered / marked label 20–24 · overlays 25 ·
+ * toolbar 30 (its layer menu opens over the stage).
+ * Spacing 4 · 8 · 12 · 16 (spec §14); controls are the shared sm size (28 px).
+ */
+@layer components {
+  .v3 {
+    position: relative;
+    isolation: isolate;
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    /* same height as the loading placeholder of DrawingCard (.an-skel3d): no jump when the scene arrives */
+    height: var(--an-view3d-h, clamp(420px, 62vh, 640px));
+    background: var(--sheet);
+  }
+  .v3[data-an-wide] {
+    height: clamp(480px, 74vh, 860px);
+  }
+  .v3:fullscreen,
+  .v3[data-fs] {
+    width: 100%;
+    height: 100%;
+  }
+  .v3[data-invalid] {
+    height: auto;
+    min-height: 220px;
+  }
+
+  /* ── Toolbar: one row (layers left, views right); the layers that do not fit go into the menu ── */
+  .v3-tool {
+    position: relative;
+    z-index: 30;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 12px 16px;
+    border-bottom: var(--hair-2);
+    background: var(--sheet);
+  }
+  .v3-layers-wrap {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .v3-layers {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .v3-more-wrap {
+    position: relative;
+    flex: none;
+  }
+  /* the chevron carries its own side bearing; the ruler copy keeps the same box */
+  .v3-layers .v3-more,
+  .v3-ruler [data-more] {
+    padding-inline-end: 6px;
+  }
+  .v3-more-chev {
+    transition: rotate var(--m-slide) var(--m-ease);
+  }
+  .v3-more[aria-expanded='true'] .v3-more-chev {
+    rotate: 180deg;
+  }
+  .v3-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 31;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 200px;
+    padding: 4px;
+    border: var(--hair);
+    border-radius: var(--radius-md);
+    background: var(--sheet);
+    box-shadow: var(--shadow-pop);
+    animation: v3-drop var(--m-in) var(--m-ease);
+  }
+  .v3-menu[data-open] {
+    display: flex;
+  }
+  .v3-menu .ui-btn {
+    justify-content: flex-start;
+  }
+  /* hidden ruler of the toggles' widths (Toolbar3D): clipped to nothing, the items keep their own width */
+  .v3-ruler {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .v3-ruler > * {
+    flex: none;
+  }
+  .v3-views,
+  .v3-views-in {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .v3-views {
+    flex: none;
+    margin-left: auto;
+  }
+  .v3-sep {
+    flex: none;
+    width: 1px;
+    height: 20px;
+    margin: 0 2px;
+    background: var(--rule-2);
+  }
+  /* the accent belongs to the active view preset only: the wide-layout toggle is pressed in neutral, as the layers */
+  .v3-tool .v3-wide-btn[aria-pressed='true'] {
+    --btn-bg: var(--sheet-2);
+    --btn-fg: var(--ink);
+    --btn-bd: transparent;
+    --btn-bg-h: var(--sheet-2);
+    --btn-fg-h: var(--ink);
+    --btn-bd-h: transparent;
+  }
+  @container (max-width: 640px) {
+    .v3-wide-btn {
+      display: none;
+    }
+  }
+  @container (max-width: 440px) {
+    .v3-tool {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .v3-views {
+      margin-left: 0;
+    }
+  }
+  @keyframes v3-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  /* ── Stage ── */
+  .v3-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--sheet);
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+    cursor: grab;
+    touch-action: none;
+  }
+  .v3-stage:active {
+    cursor: grabbing;
+  }
+  .v3-stage[data-hover] {
+    cursor: pointer;
+  }
+  .v3-canvas {
+    position: absolute !important;
+    inset: 0;
+  }
+  .v3-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    margin: 0;
+    padding: 48px 24px;
+    text-align: center;
+    font: var(--t-body);
+    color: var(--ink-2);
+  }
+
+  /* ── Labels placed by DomLabel (.ui-label3d): status dot + pile id, then θ and C, then the ratio when open ── */
+  .v3-lbl.ui-label3d {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 2px 0;
+    /* the positioned wrapper has no width: size the box to its longest line */
+    width: max-content;
+    pointer-events: none;
+    user-select: none;
+    transition:
+      opacity var(--m-out) var(--m-ease),
+      border-color var(--m-out) var(--m-ease),
+      background-color var(--m-out) var(--m-ease);
+  }
+  .v3-lbl > :not(.dot):not(b) {
+    grid-column: 1 / -1;
+  }
+  .v3-lbl[data-st='ok'] {
+    --c: var(--strut);
+  }
+  .v3-lbl[data-st='warn'] {
+    --c: var(--warn);
+  }
+  .v3-lbl[data-st='fail'] {
+    --c: var(--bad);
+  }
+  .v3-lbl[data-st='tension'] {
+    --c: var(--ink-3);
+    color: var(--ink-2);
+  }
+  .v3-lbl[data-em='dim'] {
+    opacity: 0.35;
+  }
+  .v3-lbl[data-em='hover'] {
+    border-color: var(--accent);
+  }
+  .v3-lbl-r {
+    color: var(--ink-2);
+  }
+  .v3-lbl[data-st='warn'] .v3-lbl-r {
+    color: var(--warn);
+  }
+  .v3-lbl[data-st='fail'] .v3-lbl-r {
+    color: var(--bad);
+  }
+  /* section marks A–A / B–B on the cut planes (capitals: a drawing convention) */
+  .v3-tag.ui-label3d {
+    width: max-content;
+    padding: 2px 8px;
+    border-color: color-mix(in oklab, var(--accent) 55%, var(--rule));
+    pointer-events: none;
+    user-select: none;
+  }
+  .v3-tag b {
+    color: var(--accent);
+  }
+
+  /* ── Overlays (raised level, .ui-overlay gives the surface) ── */
+  .v3-tl,
+  .v3-legend,
+  .v3-hint {
+    position: absolute;
+    z-index: 25;
+  }
+
+  /* top-left column: the pile chips, then the changes card (a wrapped row of chips pushes the card down) */
+  .v3-tl {
+    top: 12px;
+    left: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    max-width: min(52%, 420px);
+    pointer-events: none;
+  }
+  .v3-tl > * {
+    pointer-events: auto;
+  }
+
+  /* one chip per pile, "P1 · 53 %" with a status dot */
+  .v3-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .v3-chip {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border: var(--hair);
+    border-radius: var(--radius-sm);
+    background: var(--raised);
+    box-shadow: var(--shadow-lift);
+    color: var(--ink);
+    font: 500 13px/1 var(--f-mono);
+    white-space: nowrap;
+    cursor: pointer;
+    transition-property: transform, background-color, border-color;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  span.v3-chip {
+    cursor: default;
+  }
+  .v3-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: 4px;
+    border-radius: 999px;
+    background: var(--c, var(--strut));
+  }
+  .v3-chip b {
+    font: 600 13px/1 var(--f-disp);
+    letter-spacing: 0;
+  }
+  .v3-chip-sep {
+    font-family: var(--f-ui);
+    color: var(--ink-3);
+  }
+  .v3-chip[data-st='warn'] .v3-chip-v {
+    color: var(--warn);
+  }
+  .v3-chip[data-st='fail'] .v3-chip-v {
+    color: var(--bad);
+  }
+  .v3-chip[data-st='tension'] .v3-chip-v {
+    font: 500 12px/1 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .v3-chip[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.v3-chip:hover {
+      border-color: color-mix(in oklab, var(--rule) 50%, var(--ink-3));
+      transform: translateY(-1px);
+      transition-duration: var(--m-in);
+    }
+    button.v3-chip[aria-pressed='true']:hover {
+      border-color: var(--accent);
+    }
+  }
+  button.v3-chip:active {
+    transform: scale(0.985);
+    transition-duration: var(--m-press);
+  }
+
+  /* under the chips: the changes of a previewed Auto-fix option */
+  .v3-changes {
+    max-width: min(100%, 360px);
+    padding: 12px 16px;
+    animation: v3-drop var(--m-in) var(--m-ease);
+  }
+  .v3-changes h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+  }
+  .v3-changes dl {
+    margin: 0;
+  }
+  .v3-changes dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 4px 0;
+    border-top: var(--hair-2);
+  }
+  .v3-changes dt {
+    font: var(--t-data);
+    color: var(--ink-2);
+  }
+  .v3-changes dd {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0 4px;
+    margin: 0 0 0 auto;
+    font: var(--t-data);
+    color: var(--ink-3);
+  }
+  .v3-from,
+  .v3-to {
+    white-space: nowrap;
+  }
+  .v3-changes .v3-from .num {
+    color: var(--ink-3);
+  }
+  .v3-changes .v3-to {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .v3-changes .v3-to .num {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  /* bottom-left: the strut colours (Legend primitive) */
+  .v3-legend {
+    left: 12px;
+    bottom: 12px;
+    max-width: calc(100% - 136px);
+    padding: 8px 12px;
+  }
+
+  /* top-right: the mouse hint, one line, until the first interaction (then it fades out) */
+  .v3-hint {
+    top: 12px;
+    right: 12px;
+    max-width: min(60%, 520px);
+    margin: 0;
+    padding: 4px 8px;
+    font: var(--t-meta);
+    color: var(--ink-2);
+    pointer-events: none;
+    animation: v3-fade var(--m-in) var(--m-ease);
+    transition:
+      opacity var(--m-out) var(--m-ease),
+      visibility 0s linear;
+  }
+  .v3-hint[data-gone] {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--m-out) var(--m-ease),
+      visibility 0s linear var(--m-out);
+  }
+  @keyframes v3-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @container (max-width: 520px) {
+    .v3-hint {
+      display: none;
+    }
+    .v3-tl {
+      max-width: calc(100% - 24px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .v3-changes,
+    .v3-hint,
+    .v3-menu {
+      animation: none;
+    }
+    .v3-lbl,
+    .v3-chip,
+    .v3-hint,
+    .v3-more-chev {
+      transition: none;
+    }
+  }
+}
+
+@media print {
+  .v3 {
+    height: auto;
+  }
+}

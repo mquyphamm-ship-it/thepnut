@@ -1,0 +1,1423 @@
+/*
+ * "Thi công & truyền lực" (src/pages/BimPage.tsx, src/bim/ui/*), in the analysis page's design language: sheets on the
+ * ground, hairlines, the shared buttons, swatch toggles, segmented views, key figures and legends of src/index.css.
+ *
+ * Layout: rail 240 px (sheet, --rule right edge) · stage = toolbar 44 px + 3D view (overlays: chapter card top-left,
+ * cut panel and selection card top-right, legend bottom-left, the axis gizmo bottom-right in the canvas) + the
+ * schedule drawer in the flow · timeline 56 px over the full width. Below 821 px the rail lays over the view.
+ *
+ * Type: the root is 400 13px/1.45; nothing under 12 px but clause references and chart ticks (11 px mono); line
+ * heights next to an ellipsis stay ≥ 1.3 (Vietnamese marks above and below). Numbers in JetBrains Mono with tabular
+ * figures. Motion 140 / 200 / 90 / 240 ms on --m-ease, no loop, none under reduced motion.
+ */
+@layer components {
+  .bim {
+    /* earthwork and landscape swatches of the element list (logic.ts CATEGORY_COLOR), tuned per theme */
+    --bim-earth: #9a6a3c;
+    --bim-site: #5f8a4c;
+
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    /* fills the route's flex chain (src/index.css, .app-main[data-route='bim']): no assumed top-bar height */
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 440px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 13px/1.45 var(--f-ui);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-theme='dark'] .bim {
+    --bim-earth: #c4976a;
+    --bim-site: #7fae69;
+  }
+  .bim .num {
+    font-family: var(--f-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .bim h1,
+  .bim h2,
+  .bim h3,
+  .bim p {
+    margin: 0;
+  }
+
+  .bim-main {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+  }
+  .bim-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* a size container: the overlays fold to what a short view can hold (the schedule drawer open, a small window) */
+  .bim-view {
+    position: relative;
+    container: bim-view / size;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--sheet-2);
+  }
+  .bim-canvas {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* ═══ Rail ═══════════════════════════════════════════════════════════ */
+  .bim-rail {
+    flex: none;
+    width: 240px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    background: var(--sheet);
+    border-right: var(--hair);
+  }
+  .bim-rail-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 12px 16px 16px;
+    border-bottom: var(--hair-2);
+  }
+  .bim-back {
+    margin: 0 0 4px -8px;
+  }
+  .bim-title {
+    font: var(--t-title);
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .bim-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 13px/1.4 var(--f-ui);
+    color: var(--ink);
+  }
+  .bim-meta {
+    font: 400 13px/1.4 var(--f-mono);
+    color: var(--ink-2);
+  }
+  .bim-src {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 12px;
+  }
+  .bim-src .ui-select {
+    width: 100%;
+  }
+
+  .bim-rail-sec {
+    padding: 12px 8px;
+    border-bottom: var(--hair-2);
+  }
+  .bim-rail-label {
+    padding: 0 8px 8px;
+  }
+  .bim-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .bim-step {
+    appearance: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition-property: background-color, color, transform;
+    transition-duration: var(--m-out);
+    transition-timing-function: var(--m-ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .bim-step:hover {
+      background: var(--sheet-2);
+      transition-duration: var(--m-in);
+    }
+  }
+  .bim-step[aria-current='step'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .bim-step:active {
+    background: var(--accent-soft);
+    transform: scale(0.985);
+    transition-duration: var(--m-press);
+  }
+  .bim-step:focus-visible {
+    outline-offset: -2px;
+  }
+  .bim-step-dot {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    border: 2px solid var(--rule);
+    border-radius: 999px;
+    background: var(--sheet);
+    color: var(--sheet);
+    transition:
+      background-color var(--m-out) var(--m-ease),
+      border-color var(--m-out) var(--m-ease);
+  }
+  .bim-step[data-phase='done'] .bim-step-dot {
+    border-color: var(--ink-3);
+    background: var(--ink-3);
+  }
+  .bim-step[data-phase='current'] .bim-step-dot {
+    border-color: var(--accent);
+    background: var(--accent);
+    box-shadow: inset 0 0 0 3px var(--accent-soft);
+  }
+  .bim-step-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .bim-step-name {
+    font: 600 13px/1.35 var(--f-ui);
+  }
+  .bim-step-fig {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 12px/1.4 var(--f-mono);
+    color: var(--ink-2);
+  }
+
+  /* element list (Collapsible "Cấu kiện (n)") */
+  .bim-els-coll {
+    padding: 0 16px;
+  }
+  .bim-rail .ui-coll-btn {
+    padding: 12px 0;
+    font: 600 13px/1.35 var(--f-ui);
+  }
+  .bim-els-bd {
+    padding-bottom: 12px;
+  }
+  .bim-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    /* the rail's sm control height, as the model select above it */
+    height: 28px;
+    margin-bottom: 8px;
+    padding: 0 4px 0 8px;
+    border: var(--hair);
+    border-radius: var(--radius-sm);
+    background: var(--sheet);
+    color: var(--ink-3);
+    transition: border-color var(--m-out) var(--m-ease);
+  }
+  .bim-filter:focus-within {
+    border-color: var(--accent);
+  }
+  .bim-filter input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font: 400 13px/1.4 var(--f-ui);
+  }
+  .bim-filter input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .bim-filter-x {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--ink-3);
+    cursor: pointer;
+    transition:
+      background-color var(--m-out) var(--m-ease),
+      color var(--m-out) var(--m-ease),
+      transform var(--m-out) var(--m-ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .bim-filter-x:hover {
+      background: var(--sheet-2);
+      color: var(--ink);
+      transition-duration: var(--m-in);
+    }
+  }
+  .bim-filter-x:active {
+    transform: scale(0.94);
+    transition-duration: var(--m-press);
+  }
+  .bim-elg + .bim-elg {
+    margin-top: 8px;
+  }
+  .bim-elg-hd {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    font: 600 12px/1.4 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-elg-n {
+    font: 400 12px/1.4 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .bim-elg ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* Two lines: dot · mark · name (· status) on the first, the phase under the name on the second, so the name keeps
+     the whole width ("Hàng 1 · phương X", "Liên kết nút con") instead of what a one-line phase note leaves it. */
+  .bim-el {
+    appearance: none;
+    display: grid;
+    grid-template-columns: 8px 44px minmax(0, 1fr) auto;
+    grid-template-areas: 'dot mark name st';
+    align-items: baseline;
+    align-content: center;
+    column-gap: 8px;
+    width: calc(100% + 16px);
+    min-height: 32px;
+    margin: 0 -8px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--ink);
+    font: 400 13px/1.35 var(--f-ui);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--m-out) var(--m-ease);
+  }
+  .bim-el.is-hover {
+    background: var(--sheet-2);
+    transition-duration: var(--m-in);
+  }
+  .bim-el[aria-current='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .bim-el:active {
+    background: var(--accent-soft);
+    transition-duration: var(--m-press);
+  }
+  .bim-el:focus-visible {
+    outline-offset: -2px;
+  }
+  .bim-el[data-note] {
+    grid-template-areas:
+      'dot mark name st'
+      '.   .    note note';
+  }
+  .bim-el-dot {
+    grid-area: dot;
+    align-self: center;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--c);
+  }
+  .bim-el[data-note] .bim-el-dot {
+    align-self: start;
+    margin-top: 5px;
+  }
+  .bim-el-mark {
+    grid-area: mark;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 500 12px/1.45 var(--f-mono);
+    color: var(--ink-2);
+  }
+  .bim-el[aria-current='true'] .bim-el-mark {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  /* the full name wraps to a second line before an ellipsis cuts it (the row's title has it in full) */
+  .bim-el-name {
+    grid-area: name;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  .bim-el[data-phase='planned'] .bim-el-name,
+  .bim-el[data-phase='removed'] .bim-el-name {
+    color: var(--ink-3);
+  }
+  .bim-el-st {
+    grid-area: st;
+    align-self: center;
+  }
+  .bim-el-st[data-status='warn'] {
+    color: var(--warn);
+  }
+  .bim-el-st[data-status='fail'] {
+    color: var(--bad);
+  }
+  .bim-el-note {
+    grid-area: note;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 12px/1.4 var(--f-ui);
+    color: var(--ink-3);
+  }
+
+  .bim-rail-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: auto;
+    padding: 12px 16px 16px;
+  }
+  .bim-foot-note {
+    font: 400 12px/1.45 var(--f-ui);
+    color: var(--ink-3);
+  }
+  .bim-rail .bim-assume {
+    border-bottom: 0;
+  }
+  .bim-rail .bim-assume .ui-coll-btn {
+    padding: 4px 0;
+    font: 500 13px/1.35 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-assume-bd ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0 0 0 16px;
+    list-style: disc;
+    font: 400 12px/1.45 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-assume-bd li::marker {
+    color: var(--ink-3);
+  }
+
+  /* below 821 px the rail lays over the 3D view, under the toolbar (its toggle stays reachable) */
+  @media (max-width: 820.98px) {
+    .bim-rail {
+      position: absolute;
+      top: 44px;
+      bottom: 0;
+      left: 0;
+      z-index: 20;
+      box-shadow: var(--shadow-pop);
+    }
+  }
+
+  /* ═══ Viewport toolbar ═══════════════════════════════════════════════ */
+  .bim-toolbar {
+    position: relative;
+    z-index: 5;
+    container-type: inline-size;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 12px 0 8px;
+    background: var(--sheet);
+    border-bottom: var(--hair-2);
+  }
+  .bim-tb-sep {
+    flex: none;
+    width: 1px;
+    height: 20px;
+    background: var(--rule-2);
+  }
+  .bim-layers {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .bim-tb-gap {
+    flex: 1 1 auto;
+  }
+  .bim-views,
+  .bim-cut-btn,
+  .bim-showall {
+    flex: none;
+  }
+  /* a narrow toolbar keeps the swatches (and their tooltips), the layer names stay for screen readers */
+  @container (max-width: 980px) {
+    .bim-swt-l {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  /* ═══ Overlays over the 3D view ══════════════════════════════════════ */
+  /* Left column: the chapter card on top, the strut legend at the bottom, stacked in one column inside the view, so the
+     legend never lands on the card and the card never spills out of a short view (it scrolls as a last resort). */
+  .bim-ov-left {
+    position: absolute;
+    top: 12px;
+    bottom: 12px;
+    left: 12px;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    width: 380px;
+    max-width: calc(100% - 24px);
+    pointer-events: none;
+  }
+  .bim-ov-left > *,
+  .bim-ov-right > * {
+    pointer-events: auto;
+  }
+  .bim-ov-right {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 320px;
+    max-width: calc(100% - 24px);
+    /* the bottom-right corner keeps the axis gizmo visible (about 90 px) */
+    max-height: calc(100% - 112px);
+    pointer-events: none;
+  }
+
+  /* Canvas cards are opaque: the 3D labels under them are DOM text, and 6 % of translucency read as doubled text. */
+  .bim-card.ui-overlay,
+  .bim-sel.ui-overlay,
+  .bim-cut.ui-overlay,
+  .bim-legend.ui-overlay {
+    background: var(--sheet);
+  }
+
+  /* chapter card */
+  .bim-card {
+    flex: 0 1 auto;
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .bim-card > * {
+    flex: none;
+  }
+  .bim-card-hd {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .bim-card-x {
+    margin: -6px -8px 0 0;
+  }
+  .bim-card-step {
+    font: 400 12px/1.4 var(--f-ui);
+    color: var(--ink-3);
+  }
+  .bim-card-title {
+    font: var(--t-lead);
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .bim-card-text {
+    font: 400 13px/1.5 var(--f-ui);
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+  .bim-card-note {
+    font: 400 12px/1.45 var(--f-ui);
+    color: var(--ink-3);
+  }
+  .bim-kf {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    padding-top: 4px;
+  }
+  .bim-kf .ui-kf-l {
+    font: 500 12px/1.35 var(--f-ui);
+  }
+  .bim-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .bim-card-link,
+  .bim-sel-link,
+  .bim-cut-link {
+    --btn-fg: var(--accent);
+    --btn-fg-h: var(--accent);
+    align-self: flex-start;
+    margin-left: -8px;
+  }
+  .bim-meter {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--rule-2);
+    overflow: hidden;
+  }
+  .bim-meter > i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width var(--m-press) linear;
+  }
+
+  .bim-legend {
+    flex: none;
+    margin-top: auto;
+    padding: 8px 12px;
+    animation: bim-fade var(--m-out) var(--m-ease);
+  }
+
+  /* inline text button ("Xem truyền lực →" in the selection hint) */
+  .bim-link {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+    transition:
+      text-decoration-color var(--m-out) var(--m-ease),
+      opacity var(--m-out) var(--m-ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .bim-link:hover {
+      text-decoration-color: currentColor;
+      transition-duration: var(--m-in);
+    }
+  }
+  .bim-link:active {
+    opacity: 0.75;
+    transition-duration: var(--m-press);
+  }
+
+  /* selection card */
+  .bim-sel {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: bim-in var(--m-slide) var(--m-ease);
+  }
+  .bim-sel-hd {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 8px 8px 16px;
+  }
+  .bim-sel-id {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .bim-sel-name {
+    font: 600 16px/1.35 var(--f-ui);
+    color: var(--ink);
+  }
+  .bim-sel-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 4px;
+  }
+  .bim-sel-mark {
+    font: 400 13px/1.35 var(--f-mono);
+    color: var(--ink-3);
+  }
+  /* the largest check ratio, named ("Tỷ số lớn nhất 0.97"); its check is in the tooltip */
+  .bim-sel-gov {
+    border-radius: var(--radius-xs);
+    font: 400 12px/1.4 var(--f-ui);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .bim-sel-gov .num {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  /* The body keeps a floor (about four rows) however much the column above takes; its last 16 px fade while there is
+     more to scroll (useScrollMore sets data-more), so a row cut by the edge reads as "more below". */
+  .bim-sel-bd {
+    flex: 1 1 auto;
+    min-height: 96px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .bim-sel-bd[data-more] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+  }
+  .bim-sel-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    margin: 0 16px 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--sheet-2);
+    font: 400 13px/1.45 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-sel .bim-kf {
+    gap: 8px 20px;
+    padding: 4px 16px 12px;
+  }
+  .bim-pgroup {
+    padding: 4px 0 8px;
+    border-top: var(--hair-2);
+  }
+  .bim-pgroup-hd {
+    padding: 8px 16px 0;
+    font: 600 13px/1.3 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-props {
+    margin: 0;
+  }
+  .bim-prop {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+    padding: 8px 16px;
+  }
+  .bim-prop + .bim-prop {
+    padding-top: 0;
+  }
+  .bim-prop dt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font: 400 13px/1.4 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-prop-sym {
+    color: var(--ink);
+  }
+  .bim-prop-clause {
+    font: 400 12px/1.35 var(--f-mono);
+    color: var(--ink-3);
+  }
+  .bim-prop-clause .ui-run {
+    font-size: inherit;
+  }
+  .bim-prop dd {
+    margin: 0;
+    font: 500 13px/1.4 var(--f-mono);
+    color: var(--ink);
+    white-space: nowrap;
+    text-align: right;
+  }
+  .bim-prop[data-wide] {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .bim-prop[data-wide] dd {
+    text-align: left;
+    white-space: normal;
+  }
+  .bim-prop-text {
+    font-family: var(--f-ui);
+    font-weight: 400;
+    white-space: normal;
+  }
+  .bim-prop[data-status='ok'] dd {
+    color: var(--ok);
+  }
+  .bim-prop[data-status='warn'] dd {
+    color: var(--warn);
+  }
+  .bim-prop[data-status='fail'] dd {
+    color: var(--bad);
+  }
+  .bim-phase[data-phase='building'],
+  .bim-phase[data-phase='removing'] {
+    color: var(--accent);
+  }
+  .bim-phase[data-phase='planned'],
+  .bim-phase[data-phase='removed'] {
+    color: var(--ink-3);
+  }
+  .bim-sel-ft {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    padding: 8px;
+    border-top: var(--hair-2);
+  }
+  .bim-sel-ft .bim-sel-link {
+    margin-left: 0;
+  }
+  /* the three actions on one row, the drawing link on its own row under them */
+  .bim-ft-break {
+    flex-basis: 100%;
+    height: 0;
+  }
+  .bim-empty {
+    padding: 8px 16px;
+    font: 400 13px/1.45 var(--f-ui);
+    color: var(--ink-3);
+  }
+
+  /* cut panel */
+  .bim-cut {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 16px 16px;
+    animation: bim-in var(--m-slide) var(--m-ease);
+  }
+  .bim-cut-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-right: -8px;
+  }
+  /* the same lead size as the chapter and selection card titles */
+  .bim-cut-title {
+    font: var(--t-lead);
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  /* the three kinds share the width by their label length ("None" is short, "A–A (along L)" is not) */
+  .bim-cut .ui-seg[data-full] .ui-seg-btn {
+    flex: 1 1 auto;
+  }
+  .bim-cut-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 0;
+    /* ghost buttons: their 8 px padding is the visual gap, and the text lines up with the panel's 16 px edge */
+    margin-inline: -8px;
+  }
+  .bim-cut-at,
+  .bim-cut-note {
+    font: 400 13px/1.45 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-cut-link {
+    margin-top: -4px;
+  }
+
+  /* ── a short view (the schedule drawer open, a small window): the overlays fold to what it can hold ── */
+  /* the cut panel beside a selection keeps only its kind; the quick positions return in a taller view */
+  @container bim-view (max-height: 500px) {
+    .bim-cut[data-compact] .bim-cut-quick {
+      display: none;
+    }
+  }
+  @container bim-view (max-height: 420px) {
+    /* no room for the gizmo corner: the right column takes the height and scrolls as a last resort */
+    .bim-ov-right {
+      max-height: calc(100% - 24px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    .bim-ov-right:has(.bim-cut) .bim-sel {
+      flex: none;
+    }
+    .bim-ov-right:has(.bim-cut) .bim-sel-bd {
+      flex: none;
+      height: 96px;
+    }
+    .bim-cut:not([data-compact]) .bim-cut-note {
+      display: none;
+    }
+  }
+  @container bim-view (max-height: 320px) {
+    .bim-card:not([data-ready]) .bim-card-note,
+    .bim-card:not([data-ready]) .bim-card-link {
+      display: none;
+    }
+    .bim-cut-at {
+      display: none;
+    }
+  }
+  /* the chapter card is its step line, its title and the load meter; the sentence stays for screen readers */
+  @container bim-view (max-height: 240px) {
+    .bim-card:not([data-ready]) .bim-kf {
+      display: none;
+    }
+    .bim-card:not([data-ready]) .bim-card-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .bim-legend {
+      display: none;
+    }
+  }
+
+  /* loading and fallbacks of the 3D view */
+  .bim-skel,
+  .bim-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    background: var(--sheet-2);
+    text-align: center;
+  }
+  .bim-skel-art {
+    max-width: 50%;
+    height: auto;
+  }
+  .bim-skel-art rect {
+    fill: none;
+    stroke: var(--rule);
+    stroke-width: 2;
+  }
+  .bim-skel-cap {
+    font: 400 13px/1.45 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-fallback {
+    gap: 8px;
+  }
+  .bim-fallback-title {
+    font: var(--t-lead);
+    color: var(--ink);
+  }
+  .bim-fallback-body {
+    max-width: 52ch;
+    color: var(--ink-2);
+  }
+  .bim-fallback-msg {
+    max-width: 60ch;
+    font: 400 12px/1.45 var(--f-mono);
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
+  }
+  .bim-fallback-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .bim-fallback-select {
+    min-width: 220px;
+  }
+
+  /* ═══ Timeline ════════════════════════════════════════════════════════ */
+  .bim-time {
+    position: relative;
+    z-index: 5;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    padding: 8px 16px;
+    background: var(--sheet);
+    border-top: var(--hair);
+  }
+  .bim-play {
+    flex: none;
+  }
+  /* Play / Pause / Play again stacked in one cell, only the current one shown: the button keeps one width and the track
+     after it does not move when playback toggles */
+  .bim-play-lbl {
+    display: inline-grid;
+  }
+  .bim-play-lbl > span {
+    grid-area: 1 / 1;
+  }
+  .bim-play-lbl > span:not([data-on]) {
+    visibility: hidden;
+  }
+  .bim-steps-nav {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+  .bim-track {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 160px;
+    height: 40px;
+    border-radius: var(--radius-xs);
+    cursor: pointer;
+    touch-action: none;
+    /* a drag along the track must not select the chapter names (a later press on selected text would start a
+       native drag and cancel the scrub) */
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .bim-track:focus-visible {
+    outline-offset: 2px;
+  }
+  /* focused by a press or a drag: no ring (TimelineBar sets data-pointer; a key or a blur removes it) */
+  .bim-track[data-pointer]:focus-visible {
+    outline: none;
+  }
+  .bim-seg {
+    position: absolute;
+    top: 8px;
+    bottom: 0;
+    padding-right: 2px;
+  }
+  .bim-seg > i {
+    display: block;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--rule);
+    transition:
+      background-color var(--m-out) var(--m-ease),
+      transform var(--m-out) var(--m-ease),
+      filter var(--m-out) var(--m-ease);
+  }
+  .bim-seg[data-phase='done'] > i {
+    background: color-mix(in oklab, var(--ink-3) 45%, transparent);
+  }
+  .bim-seg[data-phase='current'] > i {
+    background: var(--accent);
+  }
+  .bim-seg[data-load]:not([data-phase='upcoming']) > i {
+    background: var(--strut);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .bim-seg:hover > i {
+      transform: translateY(-1px);
+      filter: brightness(0.86);
+      transition-duration: var(--m-in);
+    }
+  }
+  .bim-seg-name {
+    display: block;
+    margin-top: 4px;
+    padding-right: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    font: 400 12px/1.4 var(--f-ui);
+    color: var(--ink-3);
+  }
+  .bim-seg[data-phase='current'] .bim-seg-name {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  /* One rule for every segment: a name that does not fit is not shown ("Truyề…" or "Thé…" read as noise); the tooltip,
+     the rail and the chapter card name it. The last name may instead reach left over the free end of the segment
+     before it, right-aligned to the track end (TimelineBar measures both). */
+  .bim-seg-name[data-hidden] {
+    visibility: hidden;
+  }
+  .bim-seg-name[data-over] {
+    position: absolute;
+    top: 12px;
+    right: 0;
+    width: max-content;
+    margin: 0;
+    overflow: visible;
+  }
+  /* the line stops 4 px under the segment bar (8–16 px), above the chapter names (from 20 px) */
+  .bim-thumb {
+    position: absolute;
+    top: 0;
+    width: 16px;
+    height: 20px;
+    margin-left: -8px;
+    cursor: ew-resize;
+  }
+  .bim-thumb::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    bottom: 0;
+    left: 7px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--ink);
+  }
+  .bim-thumb::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 2px;
+    width: 12px;
+    height: 7px;
+    background: var(--ink);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+  .bim-day {
+    flex: none;
+    font: 600 13px/1 var(--f-mono);
+    color: var(--ink);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .bim-speed {
+    flex: none;
+    min-width: 44px;
+  }
+  .bim-speed .num {
+    font-weight: 600;
+  }
+  .bim-counters {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: var(--radius-xs);
+    font: 400 13px/1.3 var(--f-mono);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .bim-counters .bim-dot {
+    color: var(--ink-3);
+  }
+  .bim-counters-tip {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+  }
+  .bim-counters-tip > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .bim-counters-tip dd {
+    margin: 0;
+  }
+  .bim-sched-btn {
+    flex: none;
+  }
+  @media (max-width: 1179.98px) {
+    .bim-counters {
+      display: none;
+    }
+  }
+
+  /* ═══ Schedule & cost drawer ═════════════════════════════════════════ */
+  /* 48 % of the stage: at 1366 × 768 the 12 tasks fit at 20 px rows (ScheduleDrawer fitRowHeight), 24 px from 950 */
+  .bim-sched {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    height: clamp(260px, 48%, 420px);
+    min-height: 0;
+    background: var(--sheet);
+    border-top: var(--hair);
+    animation: bim-up var(--m-slide) var(--m-ease);
+  }
+  .bim-sched-hd {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 44px;
+    padding: 4px 8px 4px 16px;
+    border-bottom: var(--hair-2);
+  }
+  .bim-sched-title {
+    flex: none;
+    font: var(--t-title);
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .bim-sched-desc {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 13px/1.4 var(--f-ui);
+    color: var(--ink-2);
+  }
+  .bim-sched-x {
+    flex: none;
+  }
+  .bim-sched-bd {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
+    overflow: hidden;
+  }
+  .bim-gantt {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    border-right: var(--hair-2);
+    scrollbar-width: thin;
+  }
+  /* rows below the edge: the last 16 px fade (useScrollMore) */
+  .bim-gantt[data-more] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+  }
+  /* the heading strip stays visible while the rows scroll (the current row is kept in view) */
+  .bim-gantt-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--sheet);
+    box-shadow: 0 1px 0 var(--rule-2);
+  }
+  /* measured by CostCurve: the chart is laid out to this box (width and height) */
+  .bim-scurve {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .bim-scurve > svg {
+    position: absolute;
+    inset: 0;
+  }
+  /* narrow: the task list, then the curve under it, scrolled as one column (each row as tall as its content) */
+  @media (max-width: 900px) {
+    .bim-sched-bd {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: max-content 232px;
+      overflow-y: auto;
+    }
+    .bim-gantt {
+      height: auto;
+      min-height: max-content;
+      overflow: visible;
+      border-right: 0;
+      border-bottom: var(--hair-2);
+    }
+    .bim-gantt[data-more] {
+      mask-image: none;
+    }
+    .bim-scurve {
+      height: 232px;
+    }
+  }
+  .bim-chart-svg {
+    display: block;
+    overflow: visible;
+  }
+  .bim-chart-svg text {
+    font: 400 11px var(--f-mono);
+    fill: var(--ink-3);
+  }
+  .bim-chart-svg .bim-ch-head text {
+    font: 500 12px var(--f-ui);
+    fill: var(--ink-3);
+  }
+  .bim-chart-svg .bim-ch-title {
+    font: 500 12px var(--f-ui);
+    fill: var(--ink-2);
+  }
+  .bim-chart-svg .bim-ch-name {
+    font: 400 12px var(--f-ui);
+    fill: var(--ink);
+  }
+  .bim-chart-svg .bim-ch-no {
+    font: 400 12px var(--f-mono);
+    fill: var(--ink-3);
+  }
+  .bim-chart-svg .bim-ch-num {
+    font: 400 12px var(--f-mono);
+    fill: var(--ink-2);
+  }
+  .bim-chart-svg .bim-grow[data-current] .bim-ch-name {
+    font-weight: 600;
+    fill: var(--accent);
+  }
+  .bim-ch-grid {
+    stroke: var(--rule-2);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+  }
+  .bim-ch-base {
+    stroke: var(--rule);
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+  }
+  .bim-grow {
+    cursor: pointer;
+  }
+  .bim-grow:focus-visible {
+    outline: none;
+  }
+  .bim-grow-bg {
+    fill: transparent;
+    transition: fill var(--m-out) var(--m-ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .bim-grow:hover .bim-grow-bg {
+      fill: var(--sheet-2);
+      transition-duration: var(--m-in);
+    }
+  }
+  .bim-grow[data-current] .bim-grow-bg,
+  .bim-grow:active .bim-grow-bg {
+    fill: var(--accent-soft);
+  }
+  .bim-grow:active .bim-grow-bg {
+    transition-duration: var(--m-press);
+  }
+  .bim-grow:focus-visible .bim-grow-bg {
+    stroke: var(--accent);
+    stroke-width: 2;
+  }
+  .bim-ch-now line {
+    stroke: var(--ink-2);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+  .bim-ch-line {
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .bim-ch-area {
+    fill: var(--accent);
+    fill-opacity: 0.12;
+  }
+  .bim-ch-dot {
+    fill: var(--accent);
+    stroke: var(--sheet);
+    stroke-width: 2;
+  }
+  .bim-chart-svg .bim-ch-val {
+    font: 600 12px var(--f-mono);
+    fill: var(--ink);
+    paint-order: stroke;
+    stroke: var(--sheet);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+  .bim-ch-hit {
+    cursor: crosshair;
+  }
+
+  /* ═══ Motion ══════════════════════════════════════════════════════════ */
+  @keyframes bim-in {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+  }
+  @keyframes bim-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes bim-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bim-sel,
+    .bim-cut,
+    .bim-sched,
+    .bim-legend {
+      animation: none;
+    }
+    .bim-step,
+    .bim-step-dot,
+    .bim-el,
+    .bim-seg > i,
+    .bim-meter > i,
+    .bim-grow-bg,
+    .bim-link,
+    .bim-filter-x {
+      transition: none;
+    }
+    .bim-filter-x:active {
+      transform: none;
+    }
+    .bim-step:active {
+      transform: none;
+    }
+    .bim-seg:hover > i {
+      transform: none;
+    }
+  }
+}
