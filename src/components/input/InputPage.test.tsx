@@ -11,7 +11,9 @@ import { calculate } from '../../core/engine';
 import { PRESETS } from '../../core/presets';
 import type { DesignInput, Lang } from '../../core/types';
 import InputPage from '../../pages/InputPage';
+import { setActiveSection } from './activeSection';
 import { AnalyseBar } from './AnalyseBar';
+import { SECTION_IDS } from './model';
 import { PlanPreview } from './PlanPreview';
 import { PresetPicker } from './PresetPicker';
 import { STRINGS } from './strings';
@@ -30,9 +32,16 @@ function stubStorage(input: DesignInput, lang: Lang = 'vi') {
   });
 }
 
+/** The page shows one group at a time (tabs): the markup of every tab, one after the other. */
 function renderPage(input: DesignInput, lang: Lang = 'vi', node = <InputPage />): string {
   stubStorage(input, lang);
-  return renderToStaticMarkup(<AppProvider>{node}</AppProvider>);
+  const out: string[] = [];
+  for (const id of SECTION_IDS) {
+    setActiveSection(id);
+    out.push(renderToStaticMarkup(<AppProvider>{node}</AppProvider>));
+  }
+  setActiveSection('materials');
+  return out.join('');
 }
 
 const BAD = /NaN|undefined|Infinity|\[object Object\]/;
@@ -174,5 +183,19 @@ describe('InputPage (smoke)', () => {
       expect(html).not.toMatch(BAD);
       expect(html.length).toBeGreaterThan(100);
     }
+  });
+
+  it('shows one group at a time: the tab of the group is selected and controls the panel', () => {
+    stubStorage(REFERENCE_INPUT);
+    for (const id of SECTION_IDS) {
+      setActiveSection(id);
+      const html = renderToStaticMarkup(<AppProvider><InputPage /></AppProvider>);
+      expect(html).toContain(`id="ip-s-${id}"`);
+      for (const other of SECTION_IDS.filter((o) => o !== id)) expect(html).not.toContain(`id="ip-s-${other}"`);
+      expect(html).toMatch(new RegExp(`id="ip-tab-${id}"[^>]*aria-selected="true"|aria-selected="true"[^>]*id="ip-tab-${id}"`));
+      expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+      expect(html).toContain('role="tabpanel"');
+    }
+    setActiveSection('materials');
   });
 });

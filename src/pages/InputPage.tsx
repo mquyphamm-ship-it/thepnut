@@ -3,8 +3,8 @@
  *
  *   Số liệu đầu vào
  *   Kết quả tính lại ngay khi sửa. … Đơn vị: mm, kN, kN·m, MPa.
- *   1 Tiêu chuẩn & vật liệu   2 Cọc   3 Đài & cột   …            (sticky text tabs)
- *   ┌ form: groups 1–6 ────────────────────┐  ┌ quick result + Phân tích ┐  sticky column when it fits the
+ *   1 Tiêu chuẩn & vật liệu   2 Cọc   3 Đài & cột   …            (sticky tabs: one group shown at a time)
+ *   ┌ form: the group of the tab ──────────┐  ┌ quick result + Phân tích ┐  sticky column when it fits the
  *   │                                      │  │ input check               │  viewport; else the quick result
  *   │                                      │  │ design preset (one row)   │  stays pinned and the rest scrolls
  *   └──────────────────────────────────────┘  └───────────────────────────┘
@@ -15,6 +15,7 @@
  */
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { AnalyseBar } from '../components/input/AnalyseBar';
+import { PANEL_DOM_ID, tabDomId, useActiveSection } from '../components/input/activeSection';
 import { InputToc } from '../components/input/InputToc';
 import { PlanPreview } from '../components/input/PlanPreview';
 import { PresetPicker } from '../components/input/PresetPicker';
@@ -140,6 +141,7 @@ export default function InputPage() {
     revealed = true;
   }, []);
   const at = (i: number) => (reveal ? i : null);
+  const tab = useActiveSection();
 
   return (
     <div ref={ref} className="ip-page">
@@ -151,13 +153,14 @@ export default function InputPage() {
       <div ref={gridRef} className="ip-grid">
         <div className="ip-form">
           <InputToc />
-          <div className="ip-sections @container">
-            <SectionMaterials no={1} revealIndex={at(0)} />
-            <SectionPiles no={2} revealIndex={at(1)} hover={hover} onHover={setHover} />
-            <SectionCap no={3} revealIndex={at(2)} />
-            <SectionLoads no={4} revealIndex={at(3)} />
-            <SectionNodes no={5} revealIndex={at(4)} />
-            <SectionBurst no={6} revealIndex={at(5)} />
+          {/* one group at a time (tabs, 26/12/2026); the key replays the short fade when the tab changes */}
+          <div key={tab} id={PANEL_DOM_ID} role="tabpanel" aria-labelledby={tabDomId(tab)} className="ip-sections ip-panel @container">
+            {tab === 'materials' && <SectionMaterials no={1} revealIndex={at(0)} />}
+            {tab === 'piles' && <SectionPiles no={2} revealIndex={at(0)} hover={hover} onHover={setHover} />}
+            {tab === 'cap' && <SectionCap no={3} revealIndex={at(0)} />}
+            {tab === 'loads' && <SectionLoads no={4} revealIndex={at(0)} />}
+            {tab === 'nodes' && <SectionNodes no={5} revealIndex={at(0)} />}
+            {tab === 'burst' && <SectionBurst no={6} revealIndex={at(0)} />}
           </div>
         </div>
 

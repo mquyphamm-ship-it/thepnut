@@ -1,19 +1,4 @@
-/** Pure helpers of the input page's table of contents (scroll spy, overflow mask). */
-
-/**
- * Index of the group being read: the last one whose top is at or above the reading line (viewport y, below the sticky
- * bars). At the end of the page the last group is current even when its top never reaches the line (a short last
- * card). Before the first top crosses the line, the first group is current. -1 when there is nothing to watch.
- */
-export function spySection(tops: readonly number[], line: number, atEnd: boolean): number {
-  if (tops.length === 0) return -1;
-  if (atEnd) return tops.length - 1;
-  let current = 0;
-  for (let i = 0; i < tops.length; i++) {
-    if (tops[i] <= line) current = i;
-  }
-  return current;
-}
+/** Pure helpers of the input page's tab strip (overflow mask, keeping the current tab in view). */
 
 /** Which edges of a horizontally scrolling strip have hidden content (they get a fade mask). */
 export type EdgeFade = 'start' | 'end' | 'both' | undefined;

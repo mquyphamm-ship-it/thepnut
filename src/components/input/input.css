@@ -61,6 +61,18 @@
     gap: 16px;
     min-width: 0;
   }
+  /* the group of the tab fades in when the tab changes (enter 140 ms, spec §14); none with reduced motion */
+  .ip-panel {
+    animation: ip-fade var(--m-in) var(--m-ease);
+  }
+  .ip-panel:focus {
+    outline: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ip-panel {
+      animation: none;
+    }
+  }
   .ip-aside {
     display: flex;
     flex-direction: column;
@@ -197,7 +209,7 @@
     font: 500 13px/1 var(--f-mono);
     color: var(--ink-3);
   }
-  .ip-toc-btn[aria-current='location'] {
+  .ip-toc-btn[aria-selected='true'] {
     color: var(--ink);
   }
   .ip-toc-err {
