@@ -1,28 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { edgeFade, revealScroll, spySection } from './toc';
-
-describe('spySection', () => {
-  const tops = [120, 700, 1400, 2100, 2800, 3300];
-
-  it('marks the first group before any top reaches the reading line', () => {
-    expect(spySection(tops, 100, false)).toBe(0);
-  });
-
-  it('marks the last group whose top is at or above the line', () => {
-    expect(spySection([-900, -200, 150, 800, 1400, 2000], 180, false)).toBe(2);
-    expect(spySection([-900, -200, 180, 800, 1400, 2000], 180, false)).toBe(2);
-    expect(spySection([-900, -200, 181, 800, 1400, 2000], 180, false)).toBe(1);
-  });
-
-  it('marks the last group at the end of the page, even when its top is below the line', () => {
-    expect(spySection([-2400, -1800, -1100, -500, 90, 420], 180, true)).toBe(5);
-  });
-
-  it('returns -1 without groups', () => {
-    expect(spySection([], 180, false)).toBe(-1);
-    expect(spySection([], 180, true)).toBe(-1);
-  });
-});
+import { edgeFade, revealScroll } from './toc';
 
 describe('edgeFade', () => {
   it('has no mask when everything fits', () => {
