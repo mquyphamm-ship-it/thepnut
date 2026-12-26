@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import type { DesignResult } from '../../core/types';
 import { effectiveCutX, groupPiles, projectedBottleXZ, sectionDrawable, stubColumn, stubPile, strutFrame, strutGroupsXZ, pathOf } from './geom';
-import { axialLabel, kN, leaderWidth, momentLabel, reactionLabel, strutForceLabel, thetaLabel } from './labels';
+import { axialLabel, kN, leaderWidth, momentLabel, reactionLabel, strutBurstLabel, strutForceLabel, thetaLabel } from './labels';
 import {
   arcPile,
   barRowSegs,
@@ -30,7 +30,7 @@ import { Leaders, placeLeaderItems } from './parts';
 import type { Sheet } from './Stage';
 import type { DrawingStrings } from './strings';
 import { Arrow, CutMark, GhostTag, Hatch, Note, RectW, Rich, Title, ZoneBand } from './svg';
-import { distinct, LabelSpace, mkView, nn, rotatedBox, textBox, textWidth } from './svgMath';
+import { distinct, LabelSpace, mkView, nn, rotatedBox, textBox, textWidth, type Box } from './svgMath';
 
 export interface LongSheetOpts {
   s: DrawingStrings;
@@ -83,6 +83,9 @@ export function drawElevation(r: DesignResult, o: LongSheetOpts): Sheet | null {
   const tops = distinct(groups.map((sg) => sg.top));
   const tieOn = r.bottom.X.T > 0 && bots.length > 1;
   const stm: ReactNode[] = [];
+  // lateral bursting forces T_in · T_out of the struts (user request 26/12/2026), placed after every other label;
+  // the parallel label C of the same strut is not an obstacle (their axis-aligned boxes overlap on a skew strut)
+  const burstLabels: { own: Box; box: Box; node: ReactNode }[] = [];
   for (const { sg, hl: h1 } of bottles) {
     stm.push(
       <line key={`c${sg.at}-${sg.top}`} className={h1 ? 'stm-c hl-s' : 'stm-c'} x1={nn(X(sg.at))} y1={nn(Y(aBottom))} x2={nn(X(sg.top))} y2={nn(Y(zt))} />,
@@ -145,7 +148,26 @@ export function drawElevation(r: DesignResult, o: LongSheetOpts): Sheet | null {
     const rad = (ang * Math.PI) / 180;
     const cx = mx + 12 * Math.sin(rad);
     const cy = my - 12 * Math.cos(rad);
-    if (!t || !space.tryAdd(rotatedBox(cx, cy, textWidth(t, 13), 15, ang))) continue;
+    const cBox = rotatedBox(cx, cy, textWidth(t, 13), 15, ang);
+    if (!t || !space.tryAdd(cBox)) continue;
+    // the lateral bursting forces go on the other side of the axis, under C: placed last (below), where room is left
+    const tb = strutBurstLabel(sg.piles);
+    if (tb) {
+      burstLabels.push({
+        own: cBox,
+        box: rotatedBox(mx - 13 * Math.sin(rad), my + 13 * Math.cos(rad), textWidth(tb, 12), 14, ang),
+        node: (
+          <Rich
+            key={`b${sg.at}-${sg.top}`}
+            className={h1 ? 'frc frc-b frc-hl halo' : 'frc frc-b halo'}
+            transform={`translate(${nn(mx)} ${nn(my)}) rotate(${nn(ang)})`}
+            textAnchor="middle"
+            dy={17}
+            text={tb}
+          />
+        ),
+      });
+    }
     labels.push(
       <Rich
         key={`f${sg.at}-${sg.top}`}
@@ -254,6 +276,12 @@ export function drawElevation(r: DesignResult, o: LongSheetOpts): Sheet | null {
         <Rich key={`rt${pg.at}`} className={compression ? 'frc frc-k' : 'frc frc-t'} x={nn(spot.x)} y={nn(spot.y)} textAnchor={spot.anchor} text={t} />,
       );
     }
+  }
+
+  for (const b of burstLabels) {
+    if (space.hitsExcept(b.box, [b.own])) continue;
+    space.add(b.box);
+    labels.push(b.node);
   }
 
   const xCut = effectiveCutX(r, o.cutX);

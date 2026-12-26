@@ -68,6 +68,68 @@
     min-width: 0;
   }
 
+  /* Band under the form, across the page: live plan (≈ 1/3) and 3D foundation model (≈ 2/3); one column below 1100 px. */
+  .ip-band {
+    --band-h: 440px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .ip-band > .ui-card {
+    min-width: 0;
+  }
+  .ip-band .ip-plan .pv {
+    max-height: var(--band-h);
+  }
+  .ip-m3d {
+    display: flex;
+    flex-direction: column;
+  }
+  .ip-m3d-stage.v3 {
+    position: relative;
+    flex: 1;
+    height: var(--band-h);
+    min-height: 320px;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    overflow: hidden;
+    touch-action: none;
+  }
+  .ip-m3d-stage .v3-canvas {
+    position: absolute;
+    inset: 0;
+  }
+  .ip-m3d-empty,
+  .ip-m3d-loading {
+    display: grid;
+    place-items: center;
+    min-height: 320px;
+    padding: 32px 16px;
+    text-align: center;
+    font: var(--t-body);
+    color: var(--ink-3);
+  }
+  .ip-m3d-hint {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    margin: 0;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--sheet) 88%, transparent);
+    font: 400 12px/1.4 var(--f-ui);
+    color: var(--ink-2);
+    pointer-events: none;
+  }
+  /* pile and column labels: id in bold, coordinates in mono on one line */
+  .ip-m3d-lbl {
+    font-variant-numeric: tabular-nums;
+  }
+  .v3-lbl.ip-m3d-lbl[data-st='col'] {
+    --c: var(--ink-3);
+    color: var(--ink-2);
+  }
+
   /* ═══ Table of contents: text tabs on a rule, a sliding accent underline ═══ */
   .ip-toc {
     position: sticky;
@@ -1010,6 +1072,11 @@
 
   /* ═══ Responsive ═════════════════════════════════════════════════════ */
   @media (min-width: 1100px) {
+    .ip-band {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      align-items: stretch;
+    }
     /* the right column takes about 30 %: the form keeps two field columns wide enough for one- or two-line labels
        on laptop widths (1280–1536 px) */
     .ip-grid {

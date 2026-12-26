@@ -1,18 +1,19 @@
 /**
- * Step 1 — "Nhập số liệu" (route #/nhap-lieu, spec §2, §3, §14).
+ * Step 1 — "Nhập số liệu" (route #/nhap-lieu, spec §2, §3, §14; layout of the user request 26/12/2026).
  *
  *   Số liệu đầu vào
  *   Kết quả tính lại ngay khi sửa. … Đơn vị: mm, kN, kN·m, MPa.
  *   1 Tiêu chuẩn & vật liệu   2 Cọc   3 Đài & cột   …            (sticky text tabs)
- *   ┌ form: groups 1–6 (≈ 60 %) ───────────┐  ┌ quick result + Phân tích ┐
- *   │                                      │  │ live plan                 │  sticky column (≈ 40 %) when it fits
- *   │                                      │  │ input check               │  the viewport; else the quick result
+ *   ┌ form: groups 1–6 ────────────────────┐  ┌ quick result + Phân tích ┐  sticky column when it fits the
+ *   │                                      │  │ input check               │  viewport; else the quick result
  *   │                                      │  │ design preset (one row)   │  stays pinned and the rest scrolls
- *   └──────────────────────────────────────┘  └───────────────────────────┘  under it
- * Below 1100 px: one column — tabs, plan, form, input check, quick result with "Phân tích →", presets.
+ *   └──────────────────────────────────────┘  └───────────────────────────┘
+ *   ┌ live plan (≈ 1/3) ──┐ ┌ 3D foundation model: cap, column, piles (≈ 2/3) ─────────────┐  band across the page
+ *   └─────────────────────┘ └──────────────────────────────────────────────────────────────┘
+ * Below 1100 px: one column — tabs, form, input check, quick result with "Phân tích →", presets, plan, 3D model.
  * Every edit goes straight into the design; the result is recomputed live. Ctrl+Enter is global (App).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { AnalyseBar } from '../components/input/AnalyseBar';
 import { InputToc } from '../components/input/InputToc';
 import { PlanPreview } from '../components/input/PlanPreview';
@@ -27,6 +28,9 @@ import { STRINGS } from '../components/input/strings';
 import { ValidationPanel } from '../components/input/ValidationPanel';
 import '../components/input/input.css';
 import { useStrings } from '../i18n';
+
+/** three.js stays out of the input chunk: the 3D foundation model loads on its own. */
+const FoundationModel3D = lazy(() => import('../components/input/FoundationModel3D'));
 
 /** The staggered reveal of the group cards plays on the first paint of the session only, not on every return. */
 let revealed = false;
@@ -159,11 +163,23 @@ export default function InputPage() {
 
         <aside ref={asideRef} className="ip-aside" aria-label={s.asideLabel}>
           <AnalyseBar />
-          <PlanPreview hover={hover} onHover={setHover} />
           <ValidationPanel />
           <PresetPicker />
         </aside>
       </div>
+
+      <section className="ip-band" aria-label={s.bandLabel}>
+        <PlanPreview hover={hover} onHover={setHover} />
+        <Suspense
+          fallback={
+            <div className="ui-card ip-m3d ip-m3d-loading" role="status">
+              {s.model3dLoading}
+            </div>
+          }
+        >
+          <FoundationModel3D hover={hover} onHover={setHover} />
+        </Suspense>
+      </section>
     </div>
   );
 }

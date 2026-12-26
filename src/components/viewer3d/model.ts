@@ -65,6 +65,9 @@ export interface StrutSpec {
   status: RatioStatus;
   thetaDeg: number;
   C: number;
+  /** Lateral bursting forces of the strut, in its plane and out of it (spec §7), kN. */
+  Tin: number;
+  Tout: number;
 }
 
 /** One straight bar: centre (three space), length (m) and the structural axis it runs along. */
@@ -314,6 +317,8 @@ export function buildSceneModel(result: DesignResult, cuts?: SectionCuts | null)
       status: ratioStatus(ratio),
       thetaDeg: fin(p.theta) ? (p.theta * 180) / Math.PI : 0,
       C: fin(p.C) ? p.C : 0,
+      Tin: fin(p.burst.inPlane.T) ? p.burst.inPlane.T : 0,
+      Tout: fin(p.burst.outPlane.T) ? p.burst.outPlane.T : 0,
     });
   }
 

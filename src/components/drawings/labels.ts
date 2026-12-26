@@ -32,9 +32,18 @@ export function bottomYLabel(b: BottomDirection, s: DrawingStrings): string {
 /** Bursting bars along L: "4 lớp × 6Φ16". */
 export const burstXLabel = (b: BurstLayout, s: DrawingStrings): string => s.layers(b.layers, b.perLayer, b.phi);
 
-/** Bursting bars along B: "4 lớp × 26Φ16 a100". */
-export const burstYLabel = (b: BurstLayout, s: DrawingStrings): string =>
-  b.pitch !== null ? s.layersPitch(b.layers, b.perLayer, b.phi, num(b.pitch)) : s.layers(b.layers, b.perLayer, b.phi);
+/**
+ * Bursting bars along B: "4 lớp × 26Φ16 a100" over the whole length; by zones over the strut projections
+ * "4 lớp × 4Φ16 (2 + 2) a413" — the split per zone, and the pitch when it is the same in every zone.
+ */
+export function burstYLabel(b: BurstLayout, s: DrawingStrings): string {
+  const live = b.zones.filter((zn) => zn.n > 0);
+  if (live.length === 0) return b.pitch !== null ? s.layersPitch(b.layers, b.perLayer, b.phi, num(b.pitch)) : s.layers(b.layers, b.perLayer, b.phi);
+  const split = live.length > 1 ? ` (${live.map((zn) => zn.n).join(' + ')})` : '';
+  const pitches = new Set(live.map((zn) => Math.round(zn.pitch)));
+  const base = `${s.layers(b.layers, b.perLayer, b.phi)}${split}`;
+  return pitches.size === 1 && live.some((zn) => zn.n > 1) ? `${base} ${s.pitchMark(num(live[0].pitch))}` : base;
+}
 
 /** True when a bursting layout has bars to draw. */
 export const hasBars = (b: BurstLayout): boolean => b.layers > 0 && b.perLayer > 0 && b.z.length > 0 && b.pos.length > 0;
@@ -92,6 +101,24 @@ export function strutForceLabel(piles: readonly PileResult[]): string {
 }
 
 /** Column load: "N_{ULS} = 4600 kN". */
+/** "593 kN" for equal values, "560 … 593 kN" when the piles of a group differ. */
+function kNRange(vals: number[]): string {
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  return hi - lo < 0.5 ? kN(hi) : `${num(lo)} … ${kN(hi)}`;
+}
+
+/**
+ * Lateral (bursting) forces of a strut, shown beside its compression C (user request 26/12/2026): the transverse
+ * tension perpendicular to the strut axis, in the plane of the strut and out of it (spec §7, engine p.burst):
+ * "T_{in} = 593 kN · T_{out} = 203 kN".
+ */
+export function strutBurstLabel(piles: readonly PileResult[]): string {
+  const act = piles.filter((p) => p.active);
+  if (!act.length) return '';
+  return `T_{in} = ${kNRange(act.map((p) => p.burst.inPlane.T))} · T_{out} = ${kNRange(act.map((p) => p.burst.outPlane.T))}`;
+}
+
 export const axialLabel = (N: number): string => `N_{ULS} = ${kN(N)}`;
 
 /** Column moment: "M_{y} = 300 kN·m". */
@@ -117,4 +144,4 @@ export const bottomLine2 = (b: BottomDirection, s: DrawingStrings): string =>
 export const burstLabel = (b: BurstLayout, s: DrawingStrings): string => (b.dir === 'X' ? burstXLabel(b, s) : burstYLabel(b, s));
 
 /** Second leader line of a bursting direction. */
-export const burstLine2 = (b: BurstLayout, s: DrawingStrings): string => (b.dir === 'X' ? s.burstX2 : s.burstY2);
+export const burstLine2 = (b: BurstLayout, s: DrawingStrings): string => (b.dir === 'X' ? s.burstX2 : b.zones.some((zn) => zn.n > 0) ? s.burstY2Zones : s.burstY2);

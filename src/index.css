@@ -1920,6 +1920,12 @@
   .dw .frc-k {
     fill: var(--ink);
   }
+  /* lateral bursting forces T_in · T_out, beside the strut force C */
+  .dw .frc-b {
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--ink-2);
+  }
   .dw .nlab {
     font-size: 12px;
     font-weight: 600;

@@ -285,9 +285,16 @@ describe('Auto-fix ghost', () => {
 });
 
 describe('labels and chips', () => {
-  it('strut label: id, θ with two decimals as the tables, C in kN and the utilisation in percent, glued with no-break spaces', () => {
-    const t = strutLabel({ id: 'P1', thetaDeg: 53.96, C: 2844.3, ratio: 0.534 });
-    expect(t).toEqual({ id: 'P1', theta: 'θ = 53.96°', force: `C = 2844${NBSP}kN`, ratio: `53${NBSP}%` });
+  it('strut label: id, θ with two decimals as the tables, C and the lateral bursting forces in kN, the utilisation in percent, glued with no-break spaces', () => {
+    const t = strutLabel({ id: 'P1', thetaDeg: 53.96, C: 2844.3, Tin: 593.1, Tout: 203.2, ratio: 0.534 });
+    expect(t).toEqual({
+      id: 'P1',
+      theta: 'θ = 53.96°',
+      force: `C = 2844${NBSP}kN`,
+      burstIn: `T_{in} = 593${NBSP}kN`,
+      burstOut: `T_{out} = 203${NBSP}kN`,
+      ratio: `53${NBSP}%`,
+    });
   });
 
   it('chips follow the piles; a pile in tension has no ratio', () => {

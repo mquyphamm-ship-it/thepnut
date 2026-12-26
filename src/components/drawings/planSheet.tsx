@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react';
 import type { DesignResult } from '../../core/types';
 import { bottomPositions, effectiveCutX, effectiveCutY, planDrawable, subNodeRect } from './geom';
-import { bottomLabel, bottomLine2, burstLabel, burstLine2, hasBars, kN, num, reactionLabel, strutForceLabel } from './labels';
+import { bottomLabel, bottomLine2, burstLabel, burstLine2, hasBars, kN, num, reactionLabel, strutBurstLabel, strutForceLabel } from './labels';
 import { bandWidth, boxClearOf, chainStops, edgeSegments, pileTagSpot, planExtent, titleEnd, uprightAngle, type Seg } from './layout';
 import { Leaders, PileHit, placeLeaderItems, type LeaderItem } from './parts';
 import { GhostPlan, PileOutline, PlanRect } from './planParts';
@@ -224,7 +224,16 @@ export function drawPlan(r: DesignResult, o: PlanSheetOpts): Sheet | null {
       const a = (ang * Math.PI) / 180;
       const cx = mx + 11 * Math.sin(a);
       const cy = my - 11 * Math.cos(a);
-      if (!space.tryAdd(rotatedBox(cx, cy, w, 14, ang))) continue;
+      const cBox = rotatedBox(cx, cy, w, 14, ang);
+      if (space.hits(cBox)) continue;
+      // the lateral bursting forces under the band, on the other side of the axis (tested against the other labels
+      // only: the two parallel labels of one strut have overlapping axis-aligned boxes on a skew strut)
+      const tb = strutBurstLabel([p]);
+      const wb = textWidth(tb, 11);
+      const tBox = rotatedBox(mx - 12 * Math.sin(a), my + 12 * Math.cos(a), wb, 13, ang);
+      const tbOk = tb !== '' && len - rad >= wb + 12 && !space.hits(tBox);
+      space.add(cBox);
+      if (tbOk) space.add(tBox);
       forces.push(
         <Rich
           key={p.id}
@@ -237,6 +246,19 @@ export function drawPlan(r: DesignResult, o: PlanSheetOpts): Sheet | null {
           aria-label={s.strutOf(p.id, kN(p.C))}
         />,
       );
+      if (tbOk) {
+        forces.push(
+          <Rich
+            key={`b${p.id}`}
+            className={p.id === hl ? 'frc frc-b frc-hl halo' : 'frc frc-b halo'}
+            fontSize={11}
+            transform={`translate(${nn(mx)} ${nn(my)}) rotate(${nn(ang)})`}
+            textAnchor="middle"
+            dy={16}
+            text={tb}
+          />,
+        );
+      }
     }
   }
 

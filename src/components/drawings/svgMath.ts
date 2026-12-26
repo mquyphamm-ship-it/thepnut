@@ -141,6 +141,11 @@ export class LabelSpace {
     this.boxes.push(b);
   }
 
+  /** As hits(), ignoring the boxes in `skip` (e.g. the label a second, parallel label belongs to). */
+  hitsExcept(b: Box, skip: readonly Box[], gap = 1): boolean {
+    return this.boxes.some((o) => !skip.includes(o) && overlap(o, b, gap));
+  }
+
   tryAdd(b: Box, gap = 1): boolean {
     if (this.hits(b, gap)) return false;
     this.boxes.push(b);

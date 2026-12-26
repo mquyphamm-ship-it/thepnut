@@ -705,7 +705,7 @@ export function buildReport(result: DesignResult): ReportSection[] {
         X ? t(`Thép chạy dọc L (phương X) · phía ${axis} ${side} quyết định`, `Bars along L (X) · side ${axis} ${side} governs`) : t(`Thép chạy dọc B (phương Y) · phía ${axis} ${side} quyết định`, `Bars along B (Y) · side ${axis} ${side} governs`),
         X ? 'max(Σ_{x ≥ 0}; Σ_{x ≤ 0})(A_{in,h}·|u_{x}| + A_{out,h}·|u_{y}|)' : 'max(Σ_{y ≥ 0}; Σ_{y ≤ 0})(A_{in,h}·|u_{y}| + A_{out,h}·|u_{x}|)',
         parts,
-        l.Aforce,
+        l.AforceSides,
         1,
         'mm²',
       ),
@@ -758,12 +758,35 @@ export function buildReport(result: DesignResult): ReportSection[] {
       rows.push(row('z_{1}', t('Lớp Y đầu tiên: ngay dưới lớp X thấp nhất', 'First Y layer: just below the lowest X layer'), 'z_{low,X} − Φ, z_{low,X} = z_{bot} + Φ', `${s(zLowX)} − ${g(l.phi)}`, l.z[0] ?? zLowX - l.phi, 1, 'mm'));
       rows.push(row('n_{l}', t('Số lớp sau khi bỏ lớp vượt mép trên vùng rải (bước đứng = s_v của phương X)', 'Layers after dropping those above the zone (vertical pitch = s_v of X)'), 'z_{1} + (n − 1)·s_{v} ≤ z_{top}', l.layers > 0 ? `${s(l.z[l.z.length - 1] ?? 0)} ≤ ${s(zone.zTop)}` : '', l.layers, 0));
     }
-    const perF = l.required && layersForce > 0 ? ceilE(l.Aforce / (layersForce * l.Ab)) : 0;
     const perR = rho > 0 ? ceilE((rho * l.W * svR) / l.Ab) : 0;
+    const zoned = !X && l.zones.length > 0;
+    if (zoned) {
+      // Y bars by zones (user decision 26/12/2026, engine layoutY): only the required steel, evenly over each strut projection
+      rows.push(note(t(
+        'Thép phương Y chỉ đặt theo lượng yêu cầu (lực, hàm lượng tối thiểu) và rải đều trên hình chiếu thanh chống, từ nút dưới cột (x_c = ±a_c/4) đến tim cọc; các thanh chống chung một hình chiếu dùng chung thanh (thanh Y chạy suốt B qua hai phía y).',
+        'Y bars carry only the required steel (force, minimum ratio), spread evenly over the strut projections from the sub-node under the column (x_c = ±a_c/4) to the pile centre; struts with the same projection share the bars (a Y bar runs across B through both sides of y).',
+      )));
+      const lenSum = l.zones.reduce((a, zn) => a + (zn.x1 - zn.x0), 0);
+      l.zones.forEach((zn, k) => {
+        const tag = `${k + 1}`;
+        const ids = zn.piles.join(', ');
+        rows.push(row(`A_{${tag}}`, t(`Vùng ${tag} · thanh chống ${ids} · x = ${s(zn.x0, 0)}…${s(zn.x1, 0)} mm`, `Zone ${tag} · strut ${ids} · x = ${s(zn.x0, 0)}…${s(zn.x1, 0)} mm`), 'max(Σ_{y ≥ 0}; Σ_{y ≤ 0})(A_{in,h}·|u_{y}| + A_{out,h}·|u_{x}|)', '', zn.A, 1, 'mm²'));
+        const fF = `⌈A_{${tag}}/(n_{l}·A_{Φ})⌉`;
+        const sF = `⌈${s(zn.A)}/(${l.layers}·${s(l.Ab)})⌉`;
+        const fR = `⌈n_{ρ}·l_{${tag}}/Σl⌉`;
+        const sR = `⌈${perR}·${s(zn.x1 - zn.x0, 0)}/${s(lenSum, 0)}⌉`;
+        const both = l.required && perR > 0;
+        rows.push(row(`n_{${tag}}`, t(`Vùng ${tag} · số thanh mỗi lớp`, `Zone ${tag} · bars per layer`), both ? `max(${fF}; ${fR})` : perR > 0 ? fR : fF, both ? `max(${sF}; ${sR})` : perR > 0 ? sR : sF, zn.n, 0));
+        if (zn.n > 0) rows.push(row(`s_{${tag}}`, t(`Vùng ${tag} · bước thanh, tim thanh tại x_0 + (i + ½)·s`, `Zone ${tag} · bar pitch, bars at x_0 + (i + ½)·s`), `l_{${tag}}/n_{${tag}}`, `${s(zn.x1 - zn.x0, 0)}/${zn.n}`, zn.pitch, 1, 'mm'));
+      });
+      if (perR > 0) rows.push(row('n_{ρ}', t('Số thanh mỗi lớp theo hàm lượng tối thiểu (trên toàn chiều dài L), chia cho các vùng theo chiều dài', 'Bars per layer for the minimum ratio (over the whole length L), shared among the zones by length'), `⌈ρ_{min}·${widthSym}·s_{v}/A_{Φ}⌉`, `⌈${s(rho * 100, 3)} %·${g(width)}·${s(svR)}/${s(l.Ab)}⌉`, perR, 0, '', { clause: std.burstRhoClause ?? undefined }));
+      rows.push(row('n', t('Số thanh mỗi lớp', 'Bars per layer'), 'Σ n_{k}', l.zones.map((zn) => zn.n).join(' + '), l.perLayer, 0));
+    }
+    const perF = !zoned && l.required && layersForce > 0 ? ceilE(l.Aforce / (layersForce * l.Ab)) : 0;
     const perS = activeSteel ? (l.span > 0 ? ceilE(l.span / l.sMaxH) + 1 : 1) : 0;
-    if (l.required) rows.push(row('n_{F}', t('Số thanh mỗi lớp theo lực', 'Bars per layer for force'), `⌈A_{force,${l.dir}}/(${X ? 'n_{0}' : 'n_{l}'}·A_{Φ})⌉`, `⌈${s(l.Aforce)}/(${layersForce}·${s(l.Ab)})⌉`, perF, 0));
-    if (rho > 0) rows.push(row('n_{ρ}', t('Số thanh mỗi lớp theo hàm lượng tối thiểu', 'Bars per layer for the minimum ratio'), `⌈ρ_{min}·${widthSym}·s_{v}/A_{Φ}⌉`, `⌈${s(rho * 100, 3)} %·${g(width)}·${s(svR)}/${s(l.Ab)}⌉`, perR, 0, '', { clause: std.burstRhoClause ?? undefined }));
-    if (activeSteel) {
+    if (l.required && !zoned) rows.push(row('n_{F}', t('Số thanh mỗi lớp theo lực', 'Bars per layer for force'), `⌈A_{force,${l.dir}}/(${X ? 'n_{0}' : 'n_{l}'}·A_{Φ})⌉`, `⌈${s(l.Aforce)}/(${layersForce}·${s(l.Ab)})⌉`, perF, 0));
+    if (rho > 0 && !zoned) rows.push(row('n_{ρ}', t('Số thanh mỗi lớp theo hàm lượng tối thiểu', 'Bars per layer for the minimum ratio'), `⌈ρ_{min}·${widthSym}·s_{v}/A_{Φ}⌉`, `⌈${s(rho * 100, 3)} %·${g(width)}·${s(svR)}/${s(l.Ab)}⌉`, perR, 0, '', { clause: std.burstRhoClause ?? undefined }));
+    if (activeSteel && !zoned) {
       rows.push(
         row('n_{s}', inp.sMaxOverride !== null && !X ? t('Số thanh mỗi lớp theo bước ngang tối đa do người dùng đặt', "Bars per layer for the user's maximum pitch") : t('Số thanh mỗi lớp theo bước ngang tối đa', 'Bars per layer for the maximum pitch'), `⌈(${widthSym} − 2·c − Φ)/s_{max,h}⌉ + 1`, `⌈(${g(width)} − 2·${g(cover)} − ${g(l.phi)})/${g(l.sMaxH)}⌉ + 1`, perS, 0, '', {
           clause: inp.sMaxOverride !== null && !X ? undefined : std.burstSMaxHClause,
@@ -783,10 +806,11 @@ export function buildReport(result: DesignResult): ReportSection[] {
           clause: area?.clause,
         }),
       );
-      if (fit) rows.push(row('n_{max}', t('Số thanh tối đa mỗi lớp theo khoảng hở tối thiểu của tiêu chuẩn', "Most bars per layer for the standard's minimum gap"), `⌊(${widthSym} − 2·c − Φ)/(Φ + c_{l,min})⌋ + 1`, `${s(fit.demand, 0)} ${comparator(fit.demand, fit.capacity)} ${s(fit.capacity, 0)}`, fit.capacity, 0, '', { status: fit.status, clause: fit.clause }));
+      if (fit && zoned) rows.push(row('c_{h,min}', t('Khoảng hở nhỏ nhất giữa hai thanh kề nhau trong lớp, so với hở tối thiểu của tiêu chuẩn', "Smallest clear gap between neighbouring bars of a layer, against the standard's minimum gap"), 'min(x_{i+1} − x_{i}) − Φ ≥ c_{l,min}', `${s(fit.capacity, 0)} ${fit.capacity >= fit.demand * (1 - 1e-9) ? '≥' : '<'} ${s(fit.demand, 0)}`, fit.capacity, 1, 'mm', { status: fit.status, clause: fit.clause }));
+      if (fit && !zoned) rows.push(row('n_{max}', t('Số thanh tối đa mỗi lớp theo khoảng hở tối thiểu của tiêu chuẩn', "Most bars per layer for the standard's minimum gap"), `⌊(${widthSym} − 2·c − Φ)/(Φ + c_{l,min})⌋ + 1`, `${s(fit.demand, 0)} ${comparator(fit.demand, fit.capacity)} ${s(fit.capacity, 0)}`, fit.capacity, 0, '', { status: fit.status, clause: fit.clause }));
       if (rhoCheck) rows.push(row('ρ', t('Hàm lượng mỗi lớp', 'Ratio per layer'), `n·A_{Φ}/(${widthSym}·s_{v}) ≥ ρ_{min}`, `${s(rhoCheck.capacity, 3)} ${rhoCheck.capacity >= rhoCheck.demand * (1 - 1e-9) ? '≥' : '<'} ${s(rhoCheck.demand, 3)}`, rhoCheck.capacity, 3, '%', { status: rhoCheck.status, clause: rhoCheck.clause }));
-      if (pitchCheck) rows.push(row('s_{h}', t('Bước ngang thực tế', 'Actual horizontal pitch'), `(${widthSym} − 2·c − Φ)/(n − 1) ≤ s_{max,h}`, `${s(pitchCheck.demand)} ${comparator(pitchCheck.demand, pitchCheck.capacity)} ${s(pitchCheck.capacity, 0)}`, pitchCheck.demand, 1, 'mm', { status: pitchCheck.status, clause: pitchCheck.clause }));
-      if (l.clearH !== null) rows.push(row('c_{h}', t('Khoảng hở thông thủy giữa các thanh trong lớp', 'Clear gap between bars of a layer'), 's_{h} − Φ', `${s(l.pitch ?? 0)} − ${g(l.phi)}`, l.clearH, 1, 'mm'));
+      if (pitchCheck) rows.push(row('s_{h}', t('Bước ngang thực tế', 'Actual horizontal pitch'), zoned ? 'max(l_{k}/n_{k}) ≤ s_{max,h}' : `(${widthSym} − 2·c − Φ)/(n − 1) ≤ s_{max,h}`, `${s(pitchCheck.demand)} ${comparator(pitchCheck.demand, pitchCheck.capacity)} ${s(pitchCheck.capacity, 0)}`, pitchCheck.demand, 1, 'mm', { status: pitchCheck.status, clause: pitchCheck.clause }));
+      if (l.clearH !== null && !zoned) rows.push(row('c_{h}', t('Khoảng hở thông thủy giữa các thanh trong lớp', 'Clear gap between bars of a layer'), 's_{h} − Φ', `${s(l.pitch ?? 0)} − ${g(l.phi)}`, l.clearH, 1, 'mm'));
       if (l.layers > 1) {
         rows.push(
           X
@@ -795,6 +819,7 @@ export function buildReport(result: DesignResult): ReportSection[] {
         );
       }
       if (clearV) rows.push(row('c_{v}', t('Khoảng hở thông thủy giữa các lớp', 'Clear gap between layers'), 's_{v} − Φ ≥ c_{v,min}', `${s(l.sv)} − ${g(l.phi)} ${clearV.capacity >= clearV.demand * (1 - 1e-9) ? '≥' : '<'} ${s(clearV.demand, 0)}`, clearV.capacity, 1, 'mm', { status: clearV.status, clause: clearV.clause }));
+      if (zoned) rows.push(row('x', t('Vị trí tim các thanh dọc L, từ tâm cột (mm)', 'Bar positions along L from the column centre (mm)'), 'x_{0} + (i + ½)·s_{k}', l.pos.map((v) => s(v, 0)).join('; '), undefined));
       rows.push(row('z', t('Cao độ tim các lớp từ đáy đài (mm)', 'Layer levels from the cap soffit (mm)'), X ? 'z_{top} − i·s_{v}' : 'z_{1} + i·s_{v}', l.z.map((v) => s(v)).join('; '), undefined));
       rows.push(row('l_{bar}', t('Chiều dài một thanh (kể cả neo 2 × 10Φ)', 'Length of one bar (with 2 × 10Φ anchorage)'), `${lengthSym} − 2·c + 20·Φ`, `${g(X ? L : B)} − 2·${g(cover)} + 20·${g(l.phi)}`, l.barLength, 0, 'mm'));
     }

@@ -746,7 +746,9 @@ describe('buildBimModel — specific cases', () => {
     // BY-1: the force demand (the analysis page's "A cần") is shown next to the design target and the provided area
     const by1 = model.byId['burstY:L1'];
     expect(propBy(by1, 'A_{force}')?.value).toBe(`${fmt(result.burst.Y.Aforce, 0)}${NBSP}mm²`);
-    expect(result.burst.Y.Aforce).toBeLessThan(result.burst.Y.Adesign);
+    // only the required steel is placed (26/12/2026): the target is the force demand, the provided area covers it
+    expect(result.burst.Y.Adesign).toBe(result.burst.Y.Aforce);
+    expect(result.burst.Y.Aforce).toBeLessThan(result.burst.Y.prov);
   });
 
   it('braces bare engine markup and keeps everything else', () => {

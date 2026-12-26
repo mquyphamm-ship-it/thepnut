@@ -280,8 +280,29 @@ export interface BottomDirection {
   barLength: number; // mm, straight length + standard hooks
 }
 
+/**
+ * A stretch along L over which Y bars are spread evenly: the plan projection of the strut(s) it serves, from the
+ * sub-node under the column to the pile centre (user decision 26/12/2026: place only the required steel, evenly, in
+ * the splitting zone, instead of filling the whole length L).
+ */
+export interface BurstZone {
+  x0: number; // mm, plan coordinates (origin = column centre)
+  x1: number;
+  piles: string[];
+  /** Required horizontal-equivalent area of the struts served: max(Σ_{y ≥ 0}; Σ_{y ≤ 0}) inside the zone, mm². */
+  A: number;
+  perF: number; // bars per layer for force
+  n: number; // bars per layer provided
+  pos: number[]; // x of the bars: x0 + (i + ½)·(x1 − x0)/n
+  pitch: number; // centre pitch (x1 − x0)/n, mm
+}
+
 export interface BurstLayout {
   dir: 'X' | 'Y'; // X = bars along L (yellow, "phương L"), Y = bars along B (green, "phương B")
+  /** Y only: the zones along L the bars are spread over (empty for X). */
+  zones: BurstZone[];
+  /** Y only: the spec §7 side sum max(Σ_{y ≥ 0}; Σ_{y ≤ 0}) before splitting into zones, mm² (= Aforce for X). */
+  AforceSides: number;
   /** Horizontal-equivalent area required by the forces: Σ over the governing side, mm². */
   Aforce: number;
   side: '+' | '-';
