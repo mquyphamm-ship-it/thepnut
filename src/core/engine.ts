@@ -14,6 +14,7 @@ import type {
   BottomDirection,
   BurstComponent,
   BurstLayout,
+  BurstZone,
   CctOption,
   Check,
   CheckGroup,
@@ -278,7 +279,7 @@ function emptyBottom(dir: 'X' | 'Y', phi: number): BottomDirection {
 }
 function emptyBurst(dir: 'X' | 'Y', phi: number): BurstLayout {
   return {
-    dir, Aforce: 0, side: '+', contributions: [], required: false, rhoMin: 0, W: 0, Adesign: 0, governs: 'none',
+    dir, zones: [], AforceSides: 0, Aforce: 0, side: '+', contributions: [], required: false, rhoMin: 0, W: 0, Adesign: 0, governs: 'none',
     phi: fin(phi), Ab: fin(aPhi(phi)), layers: 0, perLayer: 0, z: [], pos: [], span: 0, pitch: null, clearH: null,
     sv: 0, clearV: null, sMaxH: 0, sMaxV: 0, prov: 0, rho: 0, fit: false, barLength: 0, notes: [],
   };
@@ -553,6 +554,8 @@ function layoutX(ctx: LayoutCtx, agg: Aggregate): { layout: BurstLayout; zLow: n
   const Adesign = Math.max(agg.required ? agg.Aforce : 0, rho * W * svR * layers, perS * layers * Ab);
   const layout: BurstLayout = {
     dir: 'X',
+    zones: [],
+    AforceSides: agg.Aforce,
     Aforce: agg.Aforce,
     side: agg.side,
     contributions: agg.contributions,
@@ -583,8 +586,22 @@ function layoutX(ctx: LayoutCtx, agg: Aggregate): { layout: BurstLayout; zLow: n
   return { layout, zLow, increased };
 }
 
-/** Y bars (along B, spread along L) — spec §8.3, reference tool "thép phương B" without the fixed pitch t1. */
-function layoutY(ctx: LayoutCtx, agg: Aggregate, X: BurstLayout, zLowX: number): BurstLayout {
+/**
+ * Y bars (along B, spread along L) — spec §8.3 for the layers, with the bar count and placement of the user decision
+ * of 26/12/2026: "thay vì để kín thép thì chỉ cần đặt thép theo đúng lượng thép yêu cầu và bố trí cách đều trong vùng
+ * chịu nứt tách".
+ *  - Zones: each compression strut is served over its plan projection along x, from the sub-node under the column
+ *    (x_c) to the pile centre (x_i). A strut with x_i = x_c (pile on the column line, strut along y or vertical) is
+ *    served over its own width across x: |u_y|·b_⊥ + |u_x|·w_plan, centred on x_i. Struts with the same projection
+ *    share the bars (a Y bar runs across B through both sides y ≥ 0 and y ≤ 0): A_zone = max(Σ_{y ≥ 0}; Σ_{y ≤ 0}).
+ *    Overlapping projections are merged and their areas added (struts at different x need their own bars).
+ *  - Bars per layer = max(force, minimum ratio ρ_min of the standard); the maximum pitch of the standard no longer adds
+ *    bars, it is only checked (warning). The ρ_min bars (over the whole L) are shared among the zones by length.
+ *  - In a zone of length l with n bars: x = x0 + (i + ½)·l/n (even spacing, half a pitch at each end).
+ *  - A maximum pitch set by the user (sMaxOverride, the "t1" of tool 20/11) keeps spec §8.3 as before: bars over the
+ *    whole length L, count = max(force, ratio, pitch) — this is the spec §15.1 comparison with the reference tool.
+ */
+function layoutY(ctx: LayoutCtx, agg: Aggregate, X: BurstLayout, zLowX: number, piles: PileResult[]): BurstLayout {
   const { input, std, capX, L, B, zone } = ctx;
   const phi = input.phiBurst;
   const Ab = aPhi(phi);
@@ -607,18 +624,93 @@ function layoutY(ctx: LayoutCtx, agg: Aggregate, X: BurstLayout, zLowX: number):
   const svR = layers > 1 ? X.sv : Math.max(h, 0);
   const active = agg.required || std.burstNominal;
   const rho = active ? ctx.rhoMin : 0;
-  const perF = agg.required ? ceilE(agg.Aforce / (layers * Ab)) : 0;
+
+  // ── zones along L ──
+  const lo = capX[0] + input.cover + phi / 2;
+  const hi = capX[1] - input.cover - phi / 2;
+  const byKey = new Map<string, { x0: number; x1: number; piles: string[]; Apos: number; Aneg: number }>();
+  for (const p of userPitch ? [] : piles) {
+    if (!p.active) continue;
+    const A = p.burst.inPlane.Ah * Math.abs(p.uy) + p.burst.outPlane.Ah * Math.abs(p.ux);
+    let x0: number;
+    let x1: number;
+    if (Math.abs(p.x - p.xc) > EPS) {
+      x0 = Math.min(p.xc, p.x);
+      x1 = Math.max(p.xc, p.x);
+    } else {
+      const w = Math.abs(p.uy) * p.bPerp + Math.abs(p.ux) * p.wPlan;
+      x0 = p.x - w / 2;
+      x1 = p.x + w / 2;
+    }
+    x0 = Math.max(lo, Math.min(hi, x0));
+    x1 = Math.max(lo, Math.min(hi, x1));
+    if (!(x1 - x0 > 0)) continue;
+    const key = `${Math.round(x0)}:${Math.round(x1)}`;
+    const g = byKey.get(key) ?? { x0, x1, piles: [], Apos: 0, Aneg: 0 };
+    g.piles.push(p.id);
+    if (p.y >= -EPS) g.Apos += A;
+    if (p.y <= EPS) g.Aneg += A;
+    byKey.set(key, g);
+  }
+  // overlapping projections are merged: a Y bar there crosses all their struts, which add up on each side of y
+  const groups = [...byKey.values()].sort((a, b) => a.x0 - b.x0 || a.x1 - b.x1);
+  const merged: typeof groups = [];
+  for (const g of groups) {
+    const last = merged[merged.length - 1];
+    if (last && g.x0 < last.x1 - EPS) {
+      last.x1 = Math.max(last.x1, g.x1);
+      last.Apos += g.Apos;
+      last.Aneg += g.Aneg;
+      last.piles.push(...g.piles);
+    } else merged.push({ ...g, piles: [...g.piles] });
+  }
+
+  const zones: BurstZone[] = merged.map((g) => {
+    const A = Math.max(g.Apos, g.Aneg);
+    const perF = agg.required && layers > 0 ? ceilE(A / (layers * Ab)) : 0;
+    return { x0: g.x0, x1: g.x1, piles: g.piles, A, perF, n: perF, pos: [], pitch: 0 };
+  });
+  const sumF = zones.reduce((t, zn) => t + zn.perF, 0);
   const perR = rho > 0 ? ceilE((rho * W * svR) / Ab) : 0;
-  const perS = active ? (span > 0 ? ceilE(span / sMaxH) + 1 : 1) : 0;
-  const per = Math.max(perF, perR, perS);
-  const governs = pickGoverns(perF, perR, perS);
+  // the minimum ratio refers to the whole length L: its bars are shared among the zones in proportion to their
+  // length, rounded up in each zone, n_zone ≥ ⌈n_ρ·l_zone/Σl⌉ (so Σ n ≥ n_ρ and a symmetric cap stays symmetric)
+  const lenSum = zones.reduce((t, zn) => t + (zn.x1 - zn.x0), 0);
+  if (perR > 0 && lenSum > 0) {
+    for (const zn of zones) zn.n = Math.max(zn.n, ceilE((perR * (zn.x1 - zn.x0)) / lenSum));
+  }
+  for (const zn of zones) {
+    const len = zn.x1 - zn.x0;
+    zn.pitch = zn.n > 0 ? len / zn.n : 0;
+    zn.pos = Array.from({ length: zn.n }, (_, i) => zn.x0 + (i + 0.5) * zn.pitch);
+  }
+  const live = zones.filter((zn) => zn.n > 0);
+  // the user's maximum pitch (sMaxOverride, "t1" of tool 20/11): spec §8.3 over the whole length L, as before
+  const perFull = Math.max(agg.required ? ceilE(agg.Aforce / (layers * Ab)) : 0, perR, active && userPitch ? (span > 0 ? ceilE(span / sMaxH) + 1 : 1) : 0);
+  const per = zones.length > 0 ? zones.reduce((t, zn) => t + zn.n, 0) : perFull;
+  const pos = zones.length > 0 ? live.flatMap((zn) => zn.pos).sort((a, b) => a - b) : spread(lo, hi, per);
+  const governs: BurstLayout['governs'] =
+    zones.length > 0
+      ? per <= 0 ? 'none' : per > sumF ? 'ratio' : 'force'
+      : pickGoverns(agg.required ? ceilE(agg.Aforce / (layers * Ab)) : 0, perR, active && userPitch ? (span > 0 ? ceilE(span / sMaxH) + 1 : 1) : 0);
+  const Aforce = zones.length > 0 ? zones.reduce((t, zn) => t + zn.A, 0) : agg.Aforce;
+
+  // the pitch checked against s_max,h: the largest centre pitch inside a zone; the clear gap: the smallest between
+  // neighbouring bars of a layer
+  const pitch = live.length > 0 ? Math.max(...live.map((zn) => zn.pitch)) : per > 1 ? span / (per - 1) : null;
+  let gapMin = Infinity;
+  for (let i = 1; i < pos.length; i++) gapMin = Math.min(gapMin, pos[i] - pos[i - 1]);
+  const clearH = Number.isFinite(gapMin) ? gapMin - phi : null;
   const clr = Math.max(input.clearBurst, std.clearMinH(phi));
-  const nMaxStd = span >= 0 ? floorE(span / (phi + std.clearMinH(phi))) + 1 : 0;
-  const pitch = per > 1 ? span / (per - 1) : null;
-  const clearH = pitch !== null ? pitch - phi : null;
+
   const notes: Txt[] = [];
   const g = governsNote(governs, ctx, sMaxH, userPitch);
   if (g) notes.push(g);
+  if (live.length > 0) {
+    notes.push(txt(
+      `Rải đều trên hình chiếu thanh chống (từ nút dưới cột đến tim cọc): ${live.map((zn) => `${zn.n} thanh trong x = ${f1(zn.x0, 0)}…${f1(zn.x1, 0)} mm`).join('; ')}.`,
+      `Spread evenly over the strut projections (sub-node under the column to pile centre): ${live.map((zn) => `${zn.n} bars over x = ${f1(zn.x0, 0)}…${f1(zn.x1, 0)} mm`).join('; ')}.`,
+    ));
+  }
   if (dropped > 0) {
     notes.push(txt(`Bỏ ${dropped} lớp vượt mép trên vùng rải.`, `${dropped} layer(s) above the top of the zone dropped.`));
   }
@@ -633,10 +725,14 @@ function layoutY(ctx: LayoutCtx, agg: Aggregate, X: BurstLayout, zLowX: number):
   } else if (!agg.required) {
     notes.push(txt('Không cần thép bursting phương Y (T ≤ 0.5·T_b,cr).', 'No Y bursting bars needed (T ≤ 0.5·T_b,cr).'));
   }
-  const Adesign = Math.max(agg.required ? agg.Aforce : 0, rho * W * svR * layers, perS * layers * Ab);
+  const Adesign = zones.length > 0
+    ? Math.max(agg.required ? Aforce : 0, rho * W * svR * layers)
+    : Math.max(agg.required ? agg.Aforce : 0, rho * W * svR * layers, (active && userPitch ? (span > 0 ? ceilE(span / sMaxH) + 1 : 1) : 0) * layers * Ab);
   return {
     dir: 'Y',
-    Aforce: agg.Aforce,
+    zones,
+    AforceSides: agg.Aforce,
+    Aforce,
     side: agg.side,
     contributions: agg.contributions,
     required: agg.required,
@@ -649,7 +745,7 @@ function layoutY(ctx: LayoutCtx, agg: Aggregate, X: BurstLayout, zLowX: number):
     layers,
     perLayer: per,
     z,
-    pos: spread(capX[0] + input.cover + phi / 2, capX[1] - input.cover - phi / 2, per),
+    pos,
     span,
     pitch,
     clearH,
@@ -659,7 +755,7 @@ function layoutY(ctx: LayoutCtx, agg: Aggregate, X: BurstLayout, zLowX: number):
     sMaxV,
     prov: layers * per * Ab,
     rho: per > 0 ? div(per * Ab, W * svR) : 0,
-    fit: per === 0 || (nMaxStd > 0 && per <= nMaxStd),
+    fit: per === 0 || clearH === null || clearH >= std.clearMinH(phi) - 1e-9,
     barLength: B - 2 * input.cover + 20 * phi,
     notes,
   };
@@ -995,7 +1091,7 @@ export function calculate(raw: DesignInput): DesignResult {
   const aggY = aggregate(piles, 'Y', std.burstAlwaysRequired, L);
   const lx = layoutX(ctx, aggX);
   const burstX = lx.layout;
-  const burstY = layoutY(ctx, aggY, burstX, lx.zLow);
+  const burstY = layoutY(ctx, aggY, burstX, lx.zLow, piles);
 
   // ── Strut limits that depend on θ (AS) or on the bursting steel (ACI) ────
   const aciDistributed =
@@ -1181,11 +1277,20 @@ export function calculate(raw: DesignInput): DesignResult {
   const burstChecks = (bl: BurstLayout) => {
     const D_ = bl.dir;
     if (bl.perLayer <= 0 && !bl.required) return;
-    const nMaxStd = bl.span >= 0 ? floorE(bl.span / (bl.phi + std.clearMinH(bl.phi))) + 1 : 0;
-    add(`burst.${D_}.fit`, 'BURST', txt(`Thép bursting ${D_} · bố trí được (khoảng hở ≥ tối thiểu)`, `Bursting bars ${D_} · fit (clear gap ≥ minimum)`), bl.perLayer, nMaxStd, '', {
-      status: bl.fit ? 'ok' : 'fail',
-      clause: std.clearClause,
-    });
+    if (bl.zones.length > 0) {
+      // Y bars spread by zones: the smallest clear gap between neighbouring bars against the standard's minimum
+      const minGap = std.clearMinH(bl.phi);
+      add(`burst.${D_}.fit`, 'BURST', txt(`Thép bursting ${D_} · bố trí được (khoảng hở ≥ tối thiểu)`, `Bursting bars ${D_} · fit (clear gap ≥ minimum)`), minGap, bl.clearH ?? Math.max(bl.span, 0), 'mm', {
+        status: bl.fit ? 'ok' : 'fail',
+        clause: std.clearClause,
+      });
+    } else {
+      const nMaxStd = bl.span >= 0 ? floorE(bl.span / (bl.phi + std.clearMinH(bl.phi))) + 1 : 0;
+      add(`burst.${D_}.fit`, 'BURST', txt(`Thép bursting ${D_} · bố trí được (khoảng hở ≥ tối thiểu)`, `Bursting bars ${D_} · fit (clear gap ≥ minimum)`), bl.perLayer, nMaxStd, '', {
+        status: bl.fit ? 'ok' : 'fail',
+        clause: std.clearClause,
+      });
+    }
     if (bl.required) {
       add(`burst.${D_}.area`, 'BURST', txt(`Thép bursting ${D_} · diện tích (đã quy đổi ngang)`, `Bursting bars ${D_} · area (horizontal equivalent)`), bl.Aforce, bl.prov, 'mm²', {
         clause: clause.burst,
@@ -1200,10 +1305,17 @@ export function calculate(raw: DesignInput): DesignResult {
       const pitch = bl.pitch ?? Math.max(bl.span, 0);
       const over = pitch > std.burstSMaxH + 1e-9;
       const allowed = D_ === 'Y' && input.sMaxOverride !== null && pitch <= input.sMaxOverride + 1e-9;
+      // Y bars: only the required steel is placed (user decision 26/12/2026), so a pitch above s_max,h is reported as
+      // a warning, not a failure
+      const byForce = D_ === 'Y' && bl.zones.length > 0 && !allowed;
       add(`burst.${D_}.sMaxH`, 'BURST', txt(`Thép bursting ${D_} · bước ngang tối đa`, `Bursting bars ${D_} · maximum pitch`), pitch, std.burstSMaxH, 'mm', {
-        status: over ? (allowed ? 'warn' : 'fail') : 'ok',
+        status: over ? (allowed || byForce ? 'warn' : 'fail') : 'ok',
         clause: std.burstSMaxHClause,
-        note: over && allowed ? txt('Theo bước tối đa do người dùng đặt.', "Follows the user's maximum pitch.") : undefined,
+        note: over && allowed
+          ? txt('Theo bước tối đa do người dùng đặt.', "Follows the user's maximum pitch.")
+          : over && byForce
+            ? txt('Chỉ đặt lượng thép yêu cầu, rải đều trên hình chiếu thanh chống: bước ngang lớn hơn s_max,h của tiêu chuẩn, kỹ sư cần xem xét.', 'Only the required steel is placed, evenly over the strut projections: the pitch exceeds the s_max,h of the standard; for the engineer to review.')
+            : undefined,
       });
       if (bl.layers > 1 && bl.clearV !== null) {
         add(`burst.${D_}.clearV`, 'BURST', txt(`Thép bursting ${D_} · khoảng hở giữa các lớp`, `Bursting bars ${D_} · clear gap between layers`), std.clearMinV(bl.phi), bl.clearV, 'mm', {

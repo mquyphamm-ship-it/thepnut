@@ -30,6 +30,10 @@ export interface DrawingStrings {
   layersPitch: (layers: number, per: number, phi: number, pitch: string) => string;
   burstX2: string;
   burstY2: string;
+  /** Y bars spread by zones over the strut projections (26/12/2026). */
+  burstY2Zones: string;
+  /** Bar pitch mark: "a413" / "@413". */
+  pitchMark: (pitch: string) => string;
   bottomRows: (rows: number, n: number, phi: number) => string;
   bottomRowsMixed: (rows: number, ns: number[], phi: number) => string;
   bottomBars: (n: number, phi: number, pitch: string) => string;
@@ -112,6 +116,8 @@ export const STR: Record<Lang, DrawingStrings> = {
     layersPitch: (l, n, p, a) => `${l} lớp × ${n}Φ${p} a${a}`,
     burstX2: 'Bursting phương L · đã quy đổi ngang',
     burstY2: 'Bursting phương B · rải suốt chiều dài L',
+    burstY2Zones: 'Bursting phương B · rải đều trên thanh chống',
+    pitchMark: (a) => `a${a}`,
     bottomRows: (r, n, p) => `${r} hàng × ${n}Φ${p}`,
     bottomRowsMixed: (r, ns, p) => `${r} hàng (${ns.join(' + ')})Φ${p}`,
     bottomBars: (n, p, a) => `${n}Φ${p} a${a}`,
@@ -187,6 +193,8 @@ export const STR: Record<Lang, DrawingStrings> = {
     layersPitch: (l, n, p, a) => `${l} layers × ${n}Φ${p} @${a}`,
     burstX2: 'Bursting along L · horizontal equivalent',
     burstY2: 'Bursting along B · spread over the length L',
+    burstY2Zones: 'Bursting along B · evenly over the struts',
+    pitchMark: (a) => `@${a}`,
     bottomRows: (r, n, p) => `${r} rows × ${n}Φ${p}`,
     bottomRowsMixed: (r, ns, p) => `${r} rows (${ns.join(' + ')})Φ${p}`,
     bottomBars: (n, p, a) => `${n}Φ${p} @${a}`,

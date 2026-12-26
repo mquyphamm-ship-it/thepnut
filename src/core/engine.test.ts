@@ -311,16 +311,30 @@ describe('2-pile reference example (EC2, tool 20/11)', () => {
 
   // Default B layout (spec §8.3/8.4): per layer = max(force 3, ratio 0, s_max,h 300 mm → ⌈2484/300⌉ + 1 = 10)
   //   ⇒ 4 layers × 10Φ16 = 8042 mm² (old tool with t1 = 100: 4 × 26Φ16 = 20910 mm²; required 2032 mm²).
-  it('default Y layout (EC2): 4 layers × 10Φ16 = 8042 mm², far below the old 20910 mm² and ≥ 2032 mm²', () => {
+  it('default Y layout (EC2): only the required steel, evenly over each strut projection — 4 layers × (2 + 2)Φ16 = 3217 mm² ≥ 2032 mm²', () => {
+    // user decision 26/12/2026: Y bars = max(force, ρ_min), spread evenly over the strut projection from the sub-node
+    // under the column (x_c = ±a_c/4 = ±125) to the pile centre (±950); s_max,h is only checked (warning)
     const Y = r.burst.Y;
+    const Ab = (Math.PI * 16 * 16) / 4;
     expect(Y.layers).toBe(4);
-    expect(Y.perLayer).toBe(10);
-    expect(Y.governs).toBe('spacing');
-    expect(Y.prov).toBeGreaterThanOrEqual(2032);
-    expect(Y.prov).toBeGreaterThanOrEqual(Y.Aforce);
-    expect(Y.prov).toBeLessThan(0.5 * 20910);
-    expect(Y.pitch as number).toBeLessThanOrEqual(300);
-    near(Y.prov, 4 * 10 * (Math.PI * 16 * 16) / 4, 'prov Y');
+    expect(Y.governs).toBe('force');
+    expect(Y.zones.map((zn) => [zn.x0, zn.x1, zn.piles])).toEqual([[-950, -125, ['P1']], [125, 950, ['P2']]]);
+    for (const zn of Y.zones) {
+      near(zn.A, 2032 / 2, `A ${zn.piles[0]}`, 1e-3); // each strut carries its own out-of-plane share
+      expect(zn.perF).toBe(Math.ceil(zn.A / (4 * Ab))); // ⌈1016/(4·201.1)⌉ = 2
+      expect(zn.n).toBe(2);
+      near(zn.pitch, 825 / 2, 'pitch');
+    }
+    expect(Y.perLayer).toBe(4);
+    expect(Y.pos).toEqual([-950 + 825 / 4, -950 + (3 * 825) / 4, 125 + 825 / 4, 125 + (3 * 825) / 4]);
+    near(Y.Aforce, 2032, 'A force Y', 1e-3);
+    near(Y.AforceSides, 2032, 'side sum Y', 1e-3);
+    near(Y.prov, 4 * 4 * Ab, 'prov Y');
+    expect(Y.prov).toBeLessThan(8042); // the former 4 × 10Φ16 at the 300 mm pitch
+    const pitch = r.checks.find((c) => c.id === 'burst.Y.sMaxH');
+    expect(pitch?.status).toBe('warn');
+    expect(r.checks.find((c) => c.id === 'burst.Y.fit')?.status).toBe('ok');
+    expect(r.allOk).toBe(true);
   });
 
   it('gives quantities from the bar layout', () => {
@@ -329,7 +343,7 @@ describe('2-pile reference example (EC2, tool 20/11)', () => {
     const kg = (len: number, n: number, d: number) => (len * n * Math.PI * d * d * 7850e-9) / 4;
     const bottom = kg(2600 - 100 + 500, 8, 25) + kg(700 - 100 + 500, r.bottom.Y.n, 25);
     near(r.quantities.bottomSteelKg, bottom, 'bottom kg');
-    const burst = kg(2600 - 100 + 320, 24, 16) + kg(700 - 100 + 320, 40, 16);
+    const burst = kg(2600 - 100 + 320, 24, 16) + kg(700 - 100 + 320, 16, 16); // X 4 × 6Φ16, Y 4 × 4Φ16
     near(r.quantities.burstSteelKg, burst, 'burst kg');
   });
 
@@ -765,5 +779,61 @@ describe('validation and normalisation', () => {
   it('generatePiles agrees with the piles used by calculate', () => {
     const r = calculate(nPile({ arrangement: 'P8', sx: 1500, sy: 1600 }));
     expect(r.piles.map((p) => ({ id: p.id, x: p.x, y: p.y }))).toEqual(generatePiles('P8', 1500, 1600));
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Y bursting bars by zones (user decision 26/12/2026): only the required steel, evenly over the strut projections
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe('Y bursting bars spread over the strut projections', () => {
+  const Ab = (phi: number) => (Math.PI * phi * phi) / 4;
+  const zoneA = (r: DesignResult, ids: string[]) => {
+    // max(Σ_{y ≥ 0}; Σ_{y ≤ 0}) of A_in,h·|u_y| + A_out,h·|u_x| over the struts of the zone (spec §7 side sum)
+    const ps = r.piles.filter((p) => p.active && ids.includes(p.id));
+    const a = (p: (typeof ps)[number]) => p.burst.inPlane.Ah * Math.abs(p.uy) + p.burst.outPlane.Ah * Math.abs(p.ux);
+    const pos = ps.filter((p) => p.y >= -1).reduce((t, p) => t + a(p), 0);
+    const neg = ps.filter((p) => p.y <= 1).reduce((t, p) => t + a(p), 0);
+    return Math.max(pos, neg);
+  };
+
+  it('P4: one zone per side from x_c = ±a_c/4 to the pile centres; the two struts of a side share the bars', () => {
+    const r = calculate(nPile({}));
+    const Y = r.burst.Y;
+    expect(Y.zones.map((zn) => [zn.x0, zn.x1])).toEqual([[-900, -150], [150, 900]]);
+    for (const zn of Y.zones) {
+      near(zn.A, zoneA(r, zn.piles), `A ${zn.piles.join('+')}`);
+      expect(zn.n).toBe(Math.ceil(zn.A / (Y.layers * Ab(Y.phi)) - 1e-9));
+      for (const x of zn.pos) {
+        expect(x).toBeGreaterThan(zn.x0);
+        expect(x).toBeLessThan(zn.x1);
+      }
+    }
+    expect(Y.perLayer).toBe(Y.zones.reduce((t, zn) => t + zn.n, 0));
+    expect(Y.pos.length).toBe(Y.perLayer);
+  });
+
+  it('P3: the apex strut overlaps both projections, the merged zone keeps the side sum (no double count)', () => {
+    const r = calculate({ ...REFERENCE_INPUT, arrangement: 'P3', autoSize: true });
+    const Y = r.burst.Y;
+    expect(Y.zones).toHaveLength(1);
+    near(Y.zones[0].A, Y.AforceSides, 'merged zone = side sum');
+  });
+
+  it('TCVN H ≥ 700: the ρ_min bars are shared by zone length, so a symmetric cap stays symmetric', () => {
+    const r = calculate({ ...REFERENCE_INPUT, standard: 'TCVN', concreteCap: 40, concretePile: 40, steel: 400, Nuls: 1500, Nsls: 1100 });
+    const Y = r.burst.Y;
+    expect(Y.rhoMin).toBeGreaterThan(0);
+    expect(Y.zones).toHaveLength(2);
+    expect(Y.zones[0].n).toBe(Y.zones[1].n);
+    expect(Y.rho * (1 + 1e-9)).toBeGreaterThanOrEqual(Y.rhoMin);
+  });
+
+  it("the user's maximum pitch keeps the full-length layout of spec §8.3 (no zones)", () => {
+    const r = calculate({ ...REFERENCE_INPUT, sMaxOverride: 250 });
+    const Y = r.burst.Y;
+    expect(Y.zones).toEqual([]);
+    expect(Y.governs).toBe('spacing');
+    expect(Y.perLayer).toBe(Math.ceil((2600 - 100 - 16) / 250) + 1);
   });
 });

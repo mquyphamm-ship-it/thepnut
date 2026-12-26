@@ -319,12 +319,22 @@ export interface StrutLabelText {
   theta: string;
   /** "C = 2844 kN" */
   force: string;
+  /** Lateral bursting forces beside C (26/12/2026): "T_{in} = 593 kN", "T_{out} = 203 kN" (braced subscripts) */
+  burstIn: string;
+  burstOut: string;
   /** "53 %" (utilisation, as the checks) */
   ratio: string;
 }
 
-export function strutLabel(s: Pick<StrutSpec, 'id' | 'thetaDeg' | 'C' | 'ratio'>): StrutLabelText {
-  return { id: s.id, theta: `θ = ${fmt(s.thetaDeg, 2)}°`, force: `C = ${fmtInt(s.C)}${NBSP}kN`, ratio: pctText(s.ratio) };
+export function strutLabel(s: Pick<StrutSpec, 'id' | 'thetaDeg' | 'C' | 'ratio' | 'Tin' | 'Tout'>): StrutLabelText {
+  return {
+    id: s.id,
+    theta: `θ = ${fmt(s.thetaDeg, 2)}°`,
+    force: `C = ${fmtInt(s.C)}${NBSP}kN`,
+    burstIn: `T_{in} = ${fmtInt(s.Tin)}${NBSP}kN`,
+    burstOut: `T_{out} = ${fmtInt(s.Tout)}${NBSP}kN`,
+    ratio: pctText(s.ratio),
+  };
 }
 
 /** Utilisation in percent as the analysis checks write it ("53 %"), the number glued to its unit. */

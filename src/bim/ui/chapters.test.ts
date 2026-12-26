@@ -113,7 +113,7 @@ describe('chapters', () => {
     const burst = chapterInfo(r, 'burst');
     expect(burst.figures.map((f) => [f.label.vi, f.value.vi])).toEqual([
       ['Phương L', '4 lớp × 6Φ16'],
-      ['Phương B', '4 lớp × 10Φ16'],
+      ['Phương B', '4 lớp × 4Φ16'],
     ]);
     expect(burst.figures[0].value.en).toBe('4 layers × 6Φ16');
     expect(burst.note?.vi).toBe(`Vùng rải 473–1040${NBSP}mm`);

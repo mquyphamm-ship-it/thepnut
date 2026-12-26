@@ -511,3 +511,18 @@ describe('designs that cannot be drawn', () => {
     }
   });
 });
+
+describe('lateral bursting forces beside the strut force (26/12/2026)', () => {
+  it('the plan and the elevation show T_in and T_out of the strut next to C', () => {
+    const r = calculate(REFERENCE_INPUT);
+    for (const draw of ['plan', 'elev'] as const) {
+      const sheet = draw === 'plan'
+        ? drawPlan(r, { s: STR.vi, uid: 't', W: 1000, cutX: null, cutY: null, layers: { strut: true, bottom: true, burst: false } })
+        : drawElevation(r, { s: STR.vi, uid: 't', W: 1000, cutX: null, cutY: null })!;
+      const out = html(<svg>{sheet!.body}</svg>);
+      expect(out, draw).toContain('frc-b');
+      expect(out, draw).toMatch(/593/);
+      expect(out, draw).toMatch(/203/);
+    }
+  });
+});

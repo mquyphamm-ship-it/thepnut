@@ -130,8 +130,15 @@ describe('display-only re-evaluations agree with the engine', () => {
     const s6 = report.find((s) => s.id === 's6');
     const [, xRows, yRows] = (s6?.subsections ?? []).map((s) => s.rows);
     const candidates = (rows: ReportRow[]) => Math.max(0, ...rows.filter((r) => ['n_{F}', 'n_{ρ}', 'n_{s}'].includes(r.symbol ?? '')).map((r) => r.value ?? 0));
-    // Y bars: the largest candidate is the number of bars per layer.
-    expect(candidates(yRows)).toBe(result.burst.Y.perLayer);
+    // Y bars: spread by zones (default, 26/12/2026) the rows n_k add up to the bars per layer; with the user's pitch
+    // (no zones) the largest candidate is the number of bars per layer.
+    const Y = result.burst.Y;
+    if (Y.zones.length > 0) {
+      const nk = yRows.filter((r) => /^n_\{[1-9]\d*\}$/.test(r.symbol ?? '')).map((r) => r.value ?? 0);
+      expect(nk).toEqual(Y.zones.map((zn) => zn.n));
+      expect(yRows.find((r) => r.symbol === 'n')?.value).toBe(Y.perLayer);
+      expect(nk.reduce((a, b) => a + b, 0)).toBe(Y.perLayer);
+    } else expect(candidates(yRows)).toBe(Y.perLayer);
     // X bars: same, unless the engine capped the layer at n_max and added layers.
     const capped = result.burst.X.notes.some((n) => n.vi.startsWith('Vượt số thanh tối đa'));
     if (!capped) expect(candidates(xRows)).toBe(result.burst.X.perLayer);

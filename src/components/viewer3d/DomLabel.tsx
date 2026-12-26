@@ -18,6 +18,22 @@ export interface LabelPart {
   text: string;
   tag?: 'b' | 'span';
   className?: string;
+  /** Writes the braced subscripts of the text ("T_{in}") as <sub> elements. */
+  rich?: boolean;
+}
+
+/** Appends `text` to `e`, "_{…}" runs as <sub> (text only, never HTML). */
+function appendRich(e: HTMLElement, text: string) {
+  const re = /_\{([^}]*)\}/g;
+  let at = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m.index > at) e.appendChild(document.createTextNode(text.slice(at, m.index)));
+    const sub = document.createElement('sub');
+    sub.textContent = m[1];
+    e.appendChild(sub);
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) e.appendChild(document.createTextNode(text.slice(at)));
 }
 
 export interface DomLabelProps {
@@ -52,7 +68,8 @@ function buildLabel([className, wrapperClass, center, data, parts]: Content): HT
   if (data) for (const [k, v] of Object.entries(data)) box.dataset[k] = v;
   for (const p of parts) {
     const e = document.createElement(p.tag ?? 'span');
-    e.textContent = p.text;
+    if (p.rich) appendRich(e, p.text);
+    else e.textContent = p.text;
     if (p.className) e.className = p.className;
     box.appendChild(e);
   }

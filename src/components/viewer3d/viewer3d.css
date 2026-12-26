@@ -236,6 +236,15 @@
   .v3-lbl-r {
     color: var(--ink-2);
   }
+  /* lateral bursting forces T_in, T_out under C */
+  .v3-lbl-b {
+    color: var(--ink-2);
+    font-weight: 500;
+  }
+  .v3-lbl-b sub {
+    font-size: 0.72em;
+    line-height: 0;
+  }
   .v3-lbl[data-st='warn'] .v3-lbl-r {
     color: var(--warn);
   }

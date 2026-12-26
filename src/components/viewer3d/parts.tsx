@@ -338,6 +338,8 @@ export function LabelLayer({ model, labels, highlightId, hoverId, s }: { model: 
               { tag: 'b', text: t.id },
               { text: t.theta },
               { text: t.force },
+              { text: t.burstIn, rich: true, className: 'v3-lbl-b' },
+              { text: t.burstOut, rich: true, className: 'v3-lbl-b' },
               ...(open ? [{ text: `${s.ratio} ${t.ratio} · ${s.status[st.status]}`, className: 'v3-lbl-r' }] : []),
             ]}
           />
